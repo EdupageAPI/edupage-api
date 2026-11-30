@@ -42,3 +42,30 @@ The docs are available [here](https://edupageapi.github.io/edupage-api/)
 
 # Discord
 https://discord.gg/fg6zBu9ZAn
+
+### Parent-visible lesson content
+
+```python
+from datetime import date
+
+# Use an authenticated client and a child authorized by its parent account.
+lessons = edupage.get_lesson_plans(child, date(2026, 11, 16), date(2026, 11, 30))
+subject_plans = edupage.get_subject_plans(child)
+```
+
+These methods select the child within the parent account; they do not restore
+an account with `edupageChange`. Callers sharing a session must serialize reads
+and child selection. Only the parent-visible daily classbook and assigned plan
+browser are read. No student directory, absence records or other pupil data are
+returned. Only explicit attachment names/links are exposed, without downloads.
+`LessonPlan.uid` is content-independent. Subject topics carry actual taught dates;
+`current_basis="latest_taught"` identifies the latest actually taught topic,
+not inferred future progress. No teacher-provided period means `period=None`.
+Empty published lists return empty lists; malformed/unavailable sources raise
+`PlanDataError` without implying that the account session expired. Range and
+item/text limits are enforced. No JavaScript is evaluated.
+
+The subject-plan reader supports both the unselected plan list and the selected
+course browser, using only its assigned-course directory. Arbitrary exception messages may contain source data; clients should avoid logging them.
+Calendar notes omit technical homework-history blocks (homework has its own
+source) and deduplicate remaining notes while preserving teacher-entered topics.

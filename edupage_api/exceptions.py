@@ -82,3 +82,7 @@ class InsufficientPermissionsException(Exception):
 
 class CaptchaException(Exception):
     pass
+
+
+class PlanDataError(MissingDataException):
+    """Lesson or subject-plan data is unavailable or malformed."""

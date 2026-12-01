@@ -3,6 +3,7 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock
+from zoneinfo import ZoneInfo
 
 from edupage_api import Edupage
 from edupage_api.consultation_booking import ConsultationBooking
@@ -20,8 +21,18 @@ from edupage_api.consultations import (
     ConsultationOverview,
     ConsultationReservation,
     ConsultationSlot,
+    ConsultationSlotStatus,
 )
+from edupage_api.people import UnknownTeacher
 from requests import Timeout
+
+
+def make_slot(starts_at, status, is_own, visit_id):
+    local_start = starts_at.astimezone(ZoneInfo("Europe/Prague")).replace(tzinfo=None)
+    timestamp = int(starts_at.timestamp())
+    return ConsultationSlot(
+        "b1", local_start, timestamp, status, is_own, visit_id, None, False
+    )
 
 
 def make_booking():
@@ -30,24 +41,27 @@ def make_booking():
     api.session = Mock()
     module = ConsultationBooking(api)
     future = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(days=3)
+    local_future = future.astimezone(ZoneInfo("Europe/Prague")).replace(tzinfo=None)
     block = Consultation(
         "b1",
-        "t1",
-        "Teacher",
-        future,
-        future + timedelta(hours=1),
+        UnknownTeacher("Teacher"),
+        local_future,
+        local_future + timedelta(hours=1),
         30,
         None,
-        future - timedelta(days=1),
-        teaches_student=True,
+        local_future - timedelta(days=1),
+        None,
+        True,
     )
     module.get_consultations = Mock(return_value=ConsultationOverview([block], []))
-    slot = ConsultationSlot("b1", future, "free", False)
+    slot = make_slot(future, ConsultationSlotStatus.FREE, False, None)
     module._detail = Mock(
         return_value=("/calendar/?cmd=KonzultacneHodinyVisit&jwid=dynamic", [slot])
     )
     module.get_consultation_slots = Mock(
-        return_value=[ConsultationSlot("b1", future, "reserved", True, "v1")]
+        return_value=[
+            make_slot(future, ConsultationSlotStatus.RESERVED, True, "v1")
+        ]
     )
     api.session.post.side_effect = [
         Mock(
@@ -87,7 +101,11 @@ class ConsultationBookingTests(unittest.TestCase):
         m.get_consultation_slots.assert_called_once_with("b1")
 
     def test_not_free_rejected_before_write(self):
-        for status in ["reserved", "temporary", "unknown"]:
+        for status in [
+            ConsultationSlotStatus.RESERVED,
+            ConsultationSlotStatus.TEMPORARILY_RESERVED,
+            None,
+        ]:
             with self.subTest(status=status):
                 booking = make_booking()
                 m, start, _, slot = booking
@@ -99,7 +117,8 @@ class ConsultationBookingTests(unittest.TestCase):
     def test_closed_window(self):
         booking = make_booking()
         m, start, block, _ = booking
-        block.booking_closes_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        now = datetime.now(ZoneInfo("Europe/Prague")).replace(tzinfo=None)
+        block.booking_closes_at = now - timedelta(minutes=1)
         with self.assertRaises(ConsultationClosed):
             m.book_consultation_slot("b1", start)
         m.edupage.session.post.assert_not_called()
@@ -107,7 +126,7 @@ class ConsultationBookingTests(unittest.TestCase):
     def test_existing_own_reservation_not_replaced(self):
         booking = make_booking()
         m, start, _, slot = booking
-        slot.own = True
+        slot.is_own = True
         with self.assertRaises(ConsultationLimitReached):
             m.book_consultation_slot("b1", start)
 
@@ -150,7 +169,8 @@ class ConsultationBookingTests(unittest.TestCase):
         m.get_consultations.return_value.reservations = [
             ConsultationReservation("b1", start, "v1")
         ]
-        slot.own, slot.status, slot.visit_id = (True, "reserved", "v1")
+        slot.is_own, slot.visit_id = (True, "v1")
+        slot.status = ConsultationSlotStatus.RESERVED
         plan = m.cancel_consultation("v1", dry_run=True)
         self.assertEqual(plan["cancel"], {"konzultaciaid": "b1"})
         m.edupage.session.post.assert_not_called()
@@ -165,10 +185,10 @@ class ConsultationBookingTests(unittest.TestCase):
         m.get_consultations.return_value.reservations = [
             ConsultationReservation("b1", start, "v1")
         ]
-        slot.own, slot.visit_id = (True, "v1")
+        slot.is_own, slot.visit_id = (True, "v1")
         m._detail.return_value[1].append(
-            ConsultationSlot(
-                "b1", start + timedelta(minutes=30), "reserved", True, "v2"
+            make_slot(
+                start + timedelta(minutes=30), ConsultationSlotStatus.RESERVED, True, "v2"
             )
         )
         with self.assertRaises(ConsultationNotOwned):

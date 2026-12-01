@@ -4,10 +4,15 @@ import json
 import re
 from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlencode, urlsplit
+from zoneinfo import ZoneInfo
 
 from requests import RequestException
 
-from edupage_api.consultations import ConsultationReservation, Consultations
+from edupage_api.consultations import (
+    ConsultationReservation,
+    Consultations,
+    ConsultationSlotStatus,
+)
 from edupage_api.exceptions import (
     ConsultationClosed,
     ConsultationError,
@@ -19,10 +24,19 @@ from edupage_api.exceptions import (
     ExpiredSessionException,
 )
 from edupage_api.module import ModuleHelper
-from edupage_api.participation import _HTML
+from edupage_api.participation import _HTML, ParticipationModule
 
 
-class ConsultationBooking(Consultations):
+class ConsultationBooking(ParticipationModule):
+    def get_consultations(self):
+        return Consultations(self.edupage).get_consultations()
+
+    def get_consultation_slots(self, consultation_id):
+        return Consultations(self.edupage).get_consultation_slots(str(consultation_id))
+
+    def _aware(self, value):
+        return value.replace(tzinfo=ZoneInfo(self.timezone)) if value else None
+
     def _detail(self, consultation_id):
         path = "/calendar/?" + urlencode(
             {
@@ -54,7 +68,10 @@ class ConsultationBooking(Consultations):
                         "asDialog": "1",
                     }
                 )
-                return path, self._slots(text, consultation_id)
+                slots = Consultations(self.edupage).parse_slots(
+                    text, str(consultation_id)
+                )
+                return path, slots
         raise ConsultationError("Consultation booking form missing")
 
     def _write(self, path, action, data, *, json_required=True):
@@ -133,25 +150,25 @@ class ConsultationBooking(Consultations):
         )
         if block is None:
             raise ConsultationClosed("Consultation no longer offered")
-        if (block.booking_opens_at and now < block.booking_opens_at) or (
-            block.booking_closes_at and now > block.booking_closes_at
-        ):
+        opens_at = self._aware(block.booking_opens_at)
+        closes_at = self._aware(block.booking_closes_at)
+        if (opens_at and now < opens_at) or (closes_at and now > closes_at):
             raise ConsultationClosed("Booking window is closed")
         path, slots = self._detail(consultation_id)
-        if any(s.own for s in slots):
+        if any(s.is_own for s in slots):
             raise ConsultationLimitReached(
                 "An own reservation already exists in this block"
             )
-        slot = next((s for s in slots if s.starts_at == starts_at), None)
+        slot = next((s for s in slots if s.timestamp == starts_at.timestamp()), None)
         if slot is None:
             raise ConsultationSlotNotFound(
                 "This time does not exist in the consultation block"
             )
-        if slot.status != "free":
+        if slot.status != ConsultationSlotStatus.FREE:
             raise ConsultationSlotTaken("Slot is no longer free")
-        if slot.closed:
+        if slot.is_closed:
             raise ConsultationClosed("Slot is closed")
-        epoch = int(slot.starts_at.timestamp())
+        epoch = slot.timestamp
         if starts_at.timestamp() != epoch:
             raise ValueError("Slot start must match an exact server timeframe")
         plan = {
@@ -178,10 +195,10 @@ class ConsultationBooking(Consultations):
                 f"Reservation {visit_id} may be held; check EduPage"
             ) from exc
         if not any(
-            s.own
+            s.is_own
             and s.visit_id == visit_id
-            and s.status == "reserved"
-            and s.starts_at == starts_at
+            and s.status == ConsultationSlotStatus.RESERVED
+            and s.timestamp == epoch
             for s in confirmed
         ):
             raise ConsultationUncertain(
@@ -200,7 +217,7 @@ class ConsultationBooking(Consultations):
         if booking is None:
             raise ConsultationNotOwned("Own booking not found")
         path, slots = self._detail(booking.consultation_id)
-        own = [s for s in slots if s.own]
+        own = [s for s in slots if s.is_own]
         if len(own) != 1 or own[0].visit_id != str(visit_id):
             raise ConsultationNotOwned("Booking ownership is ambiguous")
         plan = {
@@ -214,6 +231,6 @@ class ConsultationBooking(Consultations):
             remaining = self.get_consultation_slots(booking.consultation_id)
         except Exception as exc:
             raise ConsultationUncertain("Cancellation could not be verified") from exc
-        if any(s.own and s.visit_id == str(visit_id) for s in remaining):
+        if any(s.is_own and s.visit_id == str(visit_id) for s in remaining):
             raise ConsultationUncertain("Reservation still present after cancellation")
         return None

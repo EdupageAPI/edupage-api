@@ -1,27 +1,18 @@
-import json
-import re
-from datetime import datetime
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
 from edupage_api.exceptions import (
     ExpiredSessionException,
-    MissingDataException,
     RequestError,
 )
 from edupage_api.module import Module
-
-
-def _date(value, tz):
-    return datetime.fromisoformat(value).replace(tzinfo=ZoneInfo(tz)) if value else None
 
 
 class _HTML(HTMLParser):
     def __init__(self, text):
         super().__init__()
         self.scripts = []
-        self.slots = []
         self._script = None
         self.feed(text)
 
@@ -29,8 +20,6 @@ class _HTML(HTMLParser):
         attrs = dict(attrs)
         if tag == "script" and not attrs.get("src"):
             self._script = []
-        if "timeframe" in attrs.get("class", "").split() and attrs.get("data-cas"):
-            self.slots.append(attrs)
 
     def handle_data(self, data):
         if self._script is not None:
@@ -40,18 +29,6 @@ class _HTML(HTMLParser):
         if tag == "script" and self._script is not None:
             self.scripts.append("".join(self._script))
             self._script = None
-
-
-def _bootstrap(text, widget):
-    for script in _HTML(text).scripts:
-        match = re.search(r"\." + re.escape(widget) + r"\s*\(\s*(\{)", script)
-        if match:
-            try:
-                data, _ = json.JSONDecoder().raw_decode(script[match.start(1) :])
-                return data
-            except (ValueError, TypeError) as exc:
-                raise MissingDataException("Invalid EduPage bootstrap JSON") from exc
-    raise MissingDataException(f"EduPage bootstrap {widget} missing")
 
 
 class ParticipationModule(Module):

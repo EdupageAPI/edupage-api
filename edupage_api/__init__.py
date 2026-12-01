@@ -10,6 +10,7 @@ from edupage_api.classes import Class, Classes
 from edupage_api.classrooms import Classroom, Classrooms
 from edupage_api.cloud import Cloud, EduCloudFile
 from edupage_api.consultations import (
+    Consultation,
     ConsultationOverview,
     Consultations,
     ConsultationSlot,
@@ -51,14 +52,6 @@ class Edupage(EdupageModule):
         """Cancel only an unambiguously owned visit; dry_run only reads."""
         from edupage_api.consultation_booking import ConsultationBooking
         return ConsultationBooking(self, timezone_name).cancel_consultation(visit_id, dry_run=dry_run)
-
-    def get_consultations(self, timezone_name="Europe/Prague") -> ConsultationOverview:
-        """Read teacher consultation blocks and own reservations."""
-        return Consultations(self, timezone_name).get_consultations()
-
-    def get_consultation_slots(self, consultation_id: str, timezone_name="Europe/Prague") -> list[ConsultationSlot]:
-        """Read a consultation's slot availability without reserving."""
-        return Consultations(self, timezone_name).get_consultation_slots(consultation_id)
 
     def __init__(self, request_timeout=5):
         """Initialize `Edupage` object.
@@ -444,6 +437,41 @@ class Edupage(EdupageModule):
             RequestError: EduPage returned an error.
         """
         return Registrations(self).get_registration_history()
+
+    def get_consultations(self) -> ConsultationOverview:
+        """Get the teacher consultations you can see, together with your own reservations.
+
+        A reservation's consultation may be missing from the list of consultations.
+
+        Returns:
+            ConsultationOverview: The consultations and your reservations.
+
+        Raises:
+            ExpiredSessionException: Your session has expired, log in again.
+            MissingDataException: EduPage returned an unexpected response.
+            RequestError: EduPage returned an error.
+        """
+        return Consultations(self).get_consultations()
+
+    def get_consultation_slots(
+        self, consultation: Consultation | str
+    ) -> list[ConsultationSlot]:
+        """Get the time slots of a consultation. This doesn't reserve anything.
+
+        A slot can only be booked if its `status` is `ConsultationSlotStatus.FREE` and it isn't closed (`is_closed`).
+
+        Args:
+            consultation (Consultation | str): The consultation or its `consultation_id`.
+
+        Returns:
+            list[ConsultationSlot]: List of `ConsultationSlot`s. Their `status` is `None` if it's unknown.
+
+        Raises:
+            ExpiredSessionException: Your session has expired, log in again.
+            MissingDataException: EduPage returned an unexpected response.
+            RequestError: EduPage returned an error.
+        """
+        return Consultations(self).get_consultation_slots(consultation)
 
     @classmethod
     def from_session_id(cls, session_id: str, subdomain: str, username: str):

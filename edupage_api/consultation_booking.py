@@ -1,4 +1,4 @@
-"""Explicit consultation writes. Read-only Registrations never calls this module."""
+"""Explicit consultation writes. Read-only Consultations never calls this module."""
 
 import json
 import re
@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from requests import RequestException
 
+from edupage_api.consultations import ConsultationReservation, Consultations
 from edupage_api.exceptions import (
     ConsultationClosed,
     ConsultationError,
@@ -18,10 +19,10 @@ from edupage_api.exceptions import (
     ExpiredSessionException,
 )
 from edupage_api.module import ModuleHelper
-from edupage_api.registrations import _HTML, ConsultationReservation, Registrations
+from edupage_api.participation import _HTML
 
 
-class ConsultationBooking(Registrations):
+class ConsultationBooking(Consultations):
     def _detail(self, consultation_id):
         path = "/calendar/?" + urlencode(
             {

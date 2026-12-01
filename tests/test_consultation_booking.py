@@ -15,7 +15,7 @@ from edupage_api.exceptions import (
     ConsultationUncertain,
     ExpiredSessionException,
 )
-from edupage_api.registrations import (
+from edupage_api.consultations import (
     Consultation,
     ConsultationOverview,
     ConsultationReservation,

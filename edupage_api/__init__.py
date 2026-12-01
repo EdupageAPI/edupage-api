@@ -9,6 +9,11 @@ from requests import Response
 from edupage_api.classes import Class, Classes
 from edupage_api.classrooms import Classroom, Classrooms
 from edupage_api.cloud import Cloud, EduCloudFile
+from edupage_api.consultations import (
+    ConsultationOverview,
+    Consultations,
+    ConsultationSlot,
+)
 from edupage_api.custom_request import CustomRequest
 from edupage_api.grades import EduGrade, EduTextGrade, Grades, Term
 from edupage_api.login import Login
@@ -26,9 +31,7 @@ from edupage_api.people import (
     People,
     UnknownTeacher,
 )
-from edupage_api.registrations import (
-    Registrations, Registration, RegistrationHistory, ConsultationOverview, ConsultationSlot,
-)
+from edupage_api.registrations import Registration, RegistrationHistory, Registrations
 from edupage_api.ringing import RingingTime, RingingTimes
 from edupage_api.subjects import Subject, Subjects
 from edupage_api.substitution import Substitution, TimetableChange
@@ -63,11 +66,11 @@ class Edupage(EdupageModule):
 
     def get_consultations(self, timezone_name="Europe/Prague") -> ConsultationOverview:
         """Read teacher consultation blocks and own reservations."""
-        return Registrations(self, timezone_name).get_consultations()
+        return Consultations(self, timezone_name).get_consultations()
 
     def get_consultation_slots(self, consultation_id: str, timezone_name="Europe/Prague") -> list[ConsultationSlot]:
         """Read a consultation's slot availability without reserving."""
-        return Registrations(self, timezone_name).get_consultation_slots(consultation_id)
+        return Consultations(self, timezone_name).get_consultation_slots(consultation_id)
 
     def __init__(self, request_timeout=5):
         """Initialize `Edupage` object.

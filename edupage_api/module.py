@@ -106,7 +106,7 @@ class ModuleHelper:
             widget_data = html.split(f".{widget}(", 1)[1].lstrip()
             return json.JSONDecoder().raw_decode(widget_data)[0]
         except (IndexError, json.JSONDecodeError):
-            raise MissingDataException(f"EduPage didn't return any {widget} data.")
+            raise MissingDataException(f"Edupage didn't return any {widget} data.")
 
     @staticmethod
     def assert_successful_response(response: requests.Response):
@@ -115,7 +115,6 @@ class ModuleHelper:
                 f"Edupage returned an error: status={response.status_code}"
             )
 
-        # Other pages can contain "/login" in the query or a password input too
         path = urllib.parse.urlparse(response.url).path
         if path == "/login" or path.startswith("/login/"):
             raise ExpiredSessionException("Expired session, try logging in again!")

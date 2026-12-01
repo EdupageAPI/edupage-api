@@ -37,10 +37,7 @@ class RegistrationSelection:
 class RegistrationTarget:
     target_id: str
     name: str
-
-    # EduPage's JSON of the question, if this target is a question of a survey
     question: dict | None
-
     min_users: int | None
     max_users: int | None
     confirmed_count: int | None
@@ -83,7 +80,7 @@ class Registrations(Module):
 
         form_params = parse_qs(urlsplit(form_url).query)
         if "jwid" not in form_params:
-            raise MissingDataException("EduPage didn't return a form id.")
+            raise MissingDataException("Edupage didn't return a form id.")
 
         return form_params["jwid"][0]
 
@@ -98,7 +95,7 @@ class Registrations(Module):
         try:
             return response.json()[items_key]
         except (ValueError, KeyError, TypeError):
-            raise MissingDataException(f"EduPage didn't return any {items_key}.")
+            raise MissingDataException(f"Edupage didn't return any {items_key}.")
 
     def __parse_allowed_participants(self, action: dict) -> AllowedParticipants | None:
         settings = action.get("data")
@@ -150,13 +147,12 @@ class Registrations(Module):
     def __parse_registration(self, data: dict) -> Registration:
         action = data.get("actionData")
         if not action:
-            raise MissingDataException("EduPage didn't return the registration.")
+            raise MissingDataException("Edupage didn't return the registration.")
 
         targets = action.get("targets")
         if targets is None:
             targets = []
 
-        # EduPage serialises empty objects as []
         selections = data.get("selection")
         if not isinstance(selections, dict):
             selections = {}

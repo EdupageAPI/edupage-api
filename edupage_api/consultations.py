@@ -55,7 +55,7 @@ class ConsultationReservation:
     def cancel(self, edupage: EdupageModule):
         """Cancel this reservation.
 
-        EduPage cancels all of your reservations in a consultation at once, so this only works
+        Edupage cancels all of your reservations in a consultation at once, so this only works
         if this reservation is your only one there.
 
         Args:
@@ -63,11 +63,11 @@ class ConsultationReservation:
 
         Raises:
             ReservationNotFoundException: This isn't your only reservation in the consultation. Nothing was cancelled.
-            ConsultationException: EduPage rejected the cancellation.
-            UncertainReservationException: The reservation may or may not be cancelled, check EduPage before trying again.
+            ConsultationException: Edupage rejected the cancellation.
+            UncertainReservationException: The reservation may or may not be cancelled, check Edupage before trying again.
             ExpiredSessionException: Your session has expired, log in again. Nothing was cancelled.
-            MissingDataException: EduPage returned an unexpected page. Nothing was cancelled.
-            RequestError: EduPage returned an error. Nothing was cancelled.
+            MissingDataException: Edupage returned an unexpected page. Nothing was cancelled.
+            RequestError: Edupage returned an error. Nothing was cancelled.
         """
         Consultations(edupage).cancel_reservation(self)
 
@@ -82,10 +82,7 @@ class ConsultationOverview:
 class ConsultationSlot:
     consultation_id: str
     starts_at: datetime
-
-    # EduPage identifies a slot by the timestamp of its start
     timestamp: int
-
     status: ConsultationSlotStatus | None
     is_own: bool
     visit_id: str | None
@@ -106,12 +103,12 @@ class ConsultationSlot:
             ConsultationSlotNotFoundException: The slot doesn't exist anymore.
             ConsultationSlotTakenException: The slot isn't free.
             ConsultationClosedException: The slot is closed or in the past.
-            ConsultationException: EduPage rejected the booking.
-            UncertainReservationException: The slot may or may not be booked, check EduPage before trying again.
-                If EduPage has already created the reservation, its id is in `visit_id`.
+            ConsultationException: Edupage rejected the booking.
+            UncertainReservationException: The slot may or may not be booked, check Edupage before trying again.
+                If Edupage has already created the reservation, its id is in `visit_id`.
             ExpiredSessionException: Your session has expired, log in again. Nothing was booked.
-            MissingDataException: EduPage returned an unexpected page. Nothing was booked.
-            RequestError: EduPage returned an error. Nothing was booked.
+            MissingDataException: Edupage returned an unexpected page. Nothing was booked.
+            RequestError: Edupage returned an error. Nothing was booked.
         """
         return Consultations(edupage).book_slot(self)
 
@@ -180,12 +177,12 @@ class Consultations(Module):
     ) -> list[Consultation]:
         consultations_by_day = data.get("hodinyVsetci")
 
-        # EduPage serialises empty objects as []
+        # Edupage serialises empty objects as []
         if consultations_by_day == []:
             return []
 
         if not isinstance(consultations_by_day, dict):
-            raise MissingDataException("EduPage didn't return any consultations.")
+            raise MissingDataException("Edupage didn't return any consultations.")
 
         consultations = []
         for day in consultations_by_day.values():
@@ -216,7 +213,7 @@ class Consultations(Module):
         )
         if starts_at is None:
             raise MissingDataException(
-                "EduPage didn't return the start of a reservation."
+                "Edupage didn't return the start of a reservation."
             )
 
         visit_id = reservation.get("visitid")
@@ -235,9 +232,8 @@ class Consultations(Module):
         self, data: dict, teachers: dict[int, EduTeacher]
     ) -> list[ConsultationReservation]:
         if "rezervacie" not in data and "rezervacieMoje" not in data:
-            raise MissingDataException("EduPage didn't return your reservations.")
+            raise MissingDataException("Edupage didn't return your reservations.")
 
-        # The same reservation can be in both lists
         reservations = {}
         for key in ("rezervacie", "rezervacieMoje"):
             if not data.get(key):
@@ -267,7 +263,7 @@ class Consultations(Module):
 
         school_timezone = self.__parse_school_timezone(response.text)
         if school_timezone is None:
-            raise MissingDataException("EduPage didn't return the school's timezone.")
+            raise MissingDataException("Edupage didn't return the school's timezone.")
 
         return school_timezone
 
@@ -317,7 +313,7 @@ class Consultations(Module):
         )
 
         if "konzultacieVDni" not in page:
-            raise MissingDataException("EduPage didn't return the consultation.")
+            raise MissingDataException("Edupage didn't return the consultation.")
 
         return page
 
@@ -356,7 +352,7 @@ class Consultations(Module):
         form_params = parse_qs(urlsplit(form_url).query)
 
         if not after_action or "jwid" not in form_params:
-            raise MissingDataException("EduPage didn't return a form id.")
+            raise MissingDataException("Edupage didn't return a form id.")
 
         return form_params["jwid"][0]
 
@@ -376,7 +372,7 @@ class Consultations(Module):
             ModuleHelper.assert_successful_response(response)
         except (RequestException, RequestError) as e:
             raise UncertainReservationException(
-                f"EduPage may or may not have processed the request: {e}", visit_id
+                f"Edupage may or may not have processed the request: {e}", visit_id
             )
 
         return response
@@ -388,7 +384,7 @@ class Consultations(Module):
             return
 
         if isinstance(data, dict) and data.get("status", "ok") != "ok":
-            raise ConsultationException(f"EduPage rejected the request: {data}")
+            raise ConsultationException(f"Edupage rejected the request: {data}")
 
     def __parse_write_response(self, response: Response) -> dict:
         self.__assert_not_rejected(response)
@@ -399,7 +395,7 @@ class Consultations(Module):
             data = None
 
         if not isinstance(data, dict) or "status" not in data:
-            raise UncertainReservationException("EduPage's response wasn't recognized.")
+            raise UncertainReservationException("Edupage's response wasn't recognized.")
 
         return data
 
@@ -409,7 +405,7 @@ class Consultations(Module):
 
         visit = response.get("data")
         if not isinstance(visit, dict) or not visit.get("visitid"):
-            raise UncertainReservationException("EduPage didn't return a visit id.")
+            raise UncertainReservationException("Edupage didn't return a visit id.")
 
         return str(visit["visitid"])
 
@@ -426,7 +422,7 @@ class Consultations(Module):
     def __is_cancelled(self, slot: ConsultationSlot) -> bool:
         current_slot = self.__get_current_slot(slot)
 
-        # A missing slot doesn't prove that the reservation was cancelled
+        # A missing slot doesn't mean that the reservation was cancelled
         return current_slot is not None and not current_slot.is_own
 
     @ModuleHelper.logged_in
@@ -483,7 +479,7 @@ class Consultations(Module):
 
         if not is_booked:
             raise UncertainReservationException(
-                "The slot is held, but EduPage doesn't show it as booked.", visit_id
+                "The slot is held, but Edupage doesn't show it as booked.", visit_id
             )
 
         return ConsultationReservation(slot.consultation_id, slot.starts_at, visit_id)
@@ -498,7 +494,7 @@ class Consultations(Module):
             slot for slot in self.__parse_slots(page, consultation_id) if slot.is_own
         ]
 
-        # EduPage cancels by consultation, not by reservation
+        # Edupage cancels by consultation, not by reservation
         if visit_id is None or [slot.visit_id for slot in own_slots] != [visit_id]:
             raise ReservationNotFoundException(
                 "This isn't your only reservation in the consultation."
@@ -525,5 +521,5 @@ class Consultations(Module):
 
         if not is_cancelled:
             raise UncertainReservationException(
-                "EduPage doesn't show the reservation as cancelled.", visit_id
+                "Edupage doesn't show the reservation as cancelled.", visit_id
             )

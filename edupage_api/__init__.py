@@ -392,8 +392,8 @@ class Edupage(EdupageModule):
 
         Raises:
             ExpiredSessionException: Your session has expired, log in again.
-            MissingDataException: EduPage returned an unexpected response.
-            RequestError: EduPage returned an error.
+            MissingDataException: Edupage returned an unexpected response.
+            RequestError: Edupage returned an error.
         """
         return Registrations(self).get_registrations()
 
@@ -408,8 +408,8 @@ class Edupage(EdupageModule):
 
         Raises:
             ExpiredSessionException: Your session has expired, log in again.
-            MissingDataException: EduPage returned an unexpected response.
-            RequestError: EduPage returned an error.
+            MissingDataException: Edupage returned an unexpected response.
+            RequestError: Edupage returned an error.
         """
         return Registrations(self).get_registration(registration_id)
 
@@ -421,8 +421,8 @@ class Edupage(EdupageModule):
 
         Raises:
             ExpiredSessionException: Your session has expired, log in again.
-            MissingDataException: EduPage returned an unexpected response.
-            RequestError: EduPage returned an error.
+            MissingDataException: Edupage returned an unexpected response.
+            RequestError: Edupage returned an error.
         """
         return Registrations(self).get_registration_history()
 
@@ -436,8 +436,8 @@ class Edupage(EdupageModule):
 
         Raises:
             ExpiredSessionException: Your session has expired, log in again.
-            MissingDataException: EduPage returned an unexpected response.
-            RequestError: EduPage returned an error.
+            MissingDataException: Edupage returned an unexpected response.
+            RequestError: Edupage returned an error.
         """
         return Consultations(self).get_consultations()
 
@@ -456,8 +456,8 @@ class Edupage(EdupageModule):
 
         Raises:
             ExpiredSessionException: Your session has expired, log in again.
-            MissingDataException: EduPage returned an unexpected response.
-            RequestError: EduPage returned an error.
+            MissingDataException: Edupage returned an unexpected response.
+            RequestError: Edupage returned an error.
         """
         return Consultations(self).get_consultation_slots(consultation)
 

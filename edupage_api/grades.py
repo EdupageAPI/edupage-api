@@ -72,7 +72,7 @@ class Grades(Module):
     def __get_event_details(self, grade_data: dict) -> dict:
         events = grade_data.get("vsetkyUdalosti", {})
 
-        # EduPage serialises empty objects as []
+        # Edupage serialises empty objects as []
         if events == []:
             return {}
 

@@ -187,10 +187,11 @@ class ReservationTests(ConsultationsTestCase):
 
 
 class ConsultationSlotTests(ConsultationsTestCase):
-    def get_slots(self, *slots, consultation="3"):
-        self.set_page(
-            '<script>var konzultacieVDni=[]; x({"timezone":"Europe\\/Bratislava"});'
-            "</script>" + "".join(slots)
+    def get_slots(self, *slots, consultation="3", timezone="Europe/Bratislava"):
+        self.set_page("<script>var konzultacieVDni=[];</script>" + "".join(slots))
+        self.api.session.get.reset_mock()
+        self.api.session.get.return_value = Mock(
+            text=f'"timezone":"{timezone}"', status_code=200, url=CALENDAR_URL
         )
         return self.api.get_consultation_slots(consultation)
 
@@ -268,40 +269,40 @@ class ConsultationSlotTests(ConsultationsTestCase):
 
         self.assertEqual([slot.consultation_id for slot in slots], ["3"])
 
-    def get_slots_from_pages(self, *pages):
-        self.api.session.post.side_effect = [
-            Mock(text=page, status_code=200, url=CALENDAR_URL) for page in pages
-        ]
-        return self.api.get_consultation_slots("3")
-
     def test_timezone_of_the_school(self):
         cases = [
             ("Europe/Bratislava", datetime(2026, 11, 10, 13)),
+            ("Europe\\/Bratislava", datetime(2026, 11, 10, 13)),
             ("America/New_York", datetime(2026, 11, 10, 7)),
         ]
         for timezone, starts_at in cases:
             with self.subTest(timezone=timezone):
-                page = f'konzultacieVDni "timezone":"{timezone}"' + self.slot("free")
-                slots = self.get_slots_from_pages(page)
+                slots = self.get_slots(self.slot("free"), timezone=timezone)
                 self.assertEqual(slots[0].starts_at, starts_at)
 
-    def test_timezone_missing_from_the_slots_page(self):
-        slots = self.get_slots_from_pages(
-            "konzultacieVDni" + self.slot("free"), '"timezone":"Europe/Bratislava"'
+    def test_timezone_request(self):
+        self.get_slots(self.slot("free"))
+        self.api.session.get.assert_called_once_with(
+            CALENDAR_URL, params={"cmd": "KonzultacneHodinyScheduler"}
         )
 
-        self.assertEqual(slots[0].starts_at, datetime(2026, 11, 10, 13))
-        self.assertEqual(
-            self.api.session.post.call_args.kwargs["params"],
-            {"cmd": "KonzultacneHodinyScheduler"},
-        )
+    def test_timezone_is_not_requested_without_slots(self):
+        self.get_slots()
+        self.api.session.get.assert_not_called()
 
     def test_missing_or_unknown_timezone(self):
-        for timezone in ("", '"timezone":""', '"timezone":"Nowhere/Nowhere"'):
+        for timezone in ("", "Nowhere/Nowhere"):
             with self.subTest(timezone=timezone):
-                page = "konzultacieVDni" + timezone + self.slot("free")
                 with self.assertRaises(MissingDataException):
-                    self.get_slots_from_pages(page, timezone)
+                    self.get_slots(self.slot("free"), timezone=timezone)
+
+    def test_expired_session_when_requesting_the_timezone(self):
+        self.set_page("konzultacieVDni" + self.slot("free"))
+        self.api.session.get.return_value = Mock(
+            text="", status_code=200, url="https://example.edupage.org/login/"
+        )
+        with self.assertRaises(ExpiredSessionException):
+            self.api.get_consultation_slots("3")
 
     def test_missing_consultation(self):
         self.set_page("<html></html>")

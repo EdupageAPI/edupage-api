@@ -257,12 +257,15 @@ class Consultations(Module):
         except (IndexError, ValueError, ZoneInfoNotFoundError):
             return None
 
-    def __get_school_timezone(self, slots_page: str) -> ZoneInfo:
-        school_timezone = self.__parse_school_timezone(slots_page)
-        if school_timezone is None:
-            page = self.__get_page({"cmd": "KonzultacneHodinyScheduler"})
-            school_timezone = self.__parse_school_timezone(page)
+    def __get_school_timezone(self) -> ZoneInfo:
+        # Edupage includes the timezone only in pages requested with GET
+        request_url = f"https://{self.edupage.subdomain}.edupage.org/calendar/"
+        response = self.edupage.session.get(
+            request_url, params={"cmd": "KonzultacneHodinyScheduler"}
+        )
+        ModuleHelper.assert_successful_response(response)
 
+        school_timezone = self.__parse_school_timezone(response.text)
         if school_timezone is None:
             raise MissingDataException("EduPage didn't return the school's timezone.")
 
@@ -301,7 +304,7 @@ class Consultations(Module):
         if not slots:
             return []
 
-        school_timezone = self.__get_school_timezone(html)
+        school_timezone = self.__get_school_timezone()
         return [self.__parse_slot(slot, school_timezone) for slot in slots]
 
     def __get_slots_page(self, consultation_id: str) -> str:

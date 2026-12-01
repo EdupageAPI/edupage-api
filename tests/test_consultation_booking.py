@@ -43,8 +43,7 @@ def slot(classes="free", timestamp=START, visit_id=""):
 
 def page(*slots, script=FORM_SCRIPT, status=200, url=CALENDAR_URL):
     text = (
-        '<script>var konzultacieVDni=[]; x({"timezone":"Europe/Bratislava"});'
-        f"{script}</script>{''.join(slots)}"
+        f"<script>var konzultacieVDni=[];{script}</script>{''.join(slots)}"
     )
     return Mock(text=text, status_code=status, url=url)
 
@@ -74,6 +73,9 @@ class BookingTestCase(unittest.TestCase):
         self.api.is_logged_in = True
         self.api.subdomain = "example"
         self.api.session = Mock()
+        self.api.session.get.return_value = reply(
+            None, text='"timezone":"Europe/Bratislava"'
+        )
 
     def set_responses(self, *responses):
         self.api.session.post.reset_mock()

@@ -27,7 +27,7 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "Typing :: Typed",
 ]
-dependencies = ["requests>=2.28"]
+dependencies = ["requests>=2.28", "tzdata"]
 
 [project.urls]
 Homepage = "https://github.com/EdupageAPI/edupage-api"

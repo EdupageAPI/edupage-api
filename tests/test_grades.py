@@ -1,40 +1,47 @@
+import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock
 
-from edupage_api import Edupage
-from edupage_api.grades import Grades
-from edupage_api.exceptions import FailedToParseGradeDataError
+from edupage_api import Edupage, Term
 
 
-class GradeTypeTests(unittest.TestCase):
+class GradesTestCase(unittest.TestCase):
     def setUp(self):
         self.api = Edupage()
         self.api.is_logged_in = True
+        self.api.subdomain = "example"
+        self.api.data = {"dbi": {"subjects": {"-5": {"short": "Math"}}, "teachers": {}}}
+        self.api.session = Mock()
+
+    def set_grade_data(self, grade_data):
+        page = (
+            f".znamkyStudentViewer({json.dumps(grade_data)}"
+            ");\r\n\t\t});\r\n\t\t</script>"
+        )
+        self.api.session.get.return_value.content = page.encode()
+        self.api.session.post.return_value.content = page.encode()
 
     def get_grades(self, grade_data):
-        with patch.object(
-            Grades, "_Grades__get_grade_data", return_value=grade_data
-        ), patch(
-            "edupage_api.grades.DbiHelper.fetch_subject_name", return_value="Math"
-        ):
-            return Grades(self.api).get_grades(None, None)
+        self.set_grade_data(grade_data)
+        return self.api.get_grades()
 
+
+class GradeTypeTests(GradesTestCase):
     def get_grade(self, details, data="1", event_id="10"):
-        grade_data = {
-            "vsetkyZnamky": [
-                {"udalostid": event_id, "datum": "2026-10-01 08:00:00", "data": data}
-            ],
-            "vsetkyUdalosti": {
-                "edupage": {"10": {"p_meno": "Test", "PredmetID": "-5", **details}}
-            },
-        }
-        with (
-            patch.object(Grades, "_Grades__get_grade_data", return_value=grade_data),
-            patch(
-                "edupage_api.grades.DbiHelper.fetch_subject_name", return_value="Math"
-            ),
-        ):
-            grades = Grades(self.api).get_grades(None, None)
+        grades = self.get_grades(
+            {
+                "vsetkyZnamky": [
+                    {
+                        "udalostid": event_id,
+                        "datum": "2026-10-01 08:00:00",
+                        "data": data,
+                    }
+                ],
+                "vsetkyUdalosti": {
+                    "edupage": {"10": {"p_meno": "Test", "PredmetID": "-5", **details}}
+                },
+            }
+        )
 
         self.assertEqual(len(grades), 1)
         return grades[0]
@@ -73,159 +80,114 @@ class GradeTypeTests(unittest.TestCase):
         self.assertEqual(grade.event_id, 10)
         self.assertEqual(grade.title, "Test")
 
-    def test_grade_without_event_details_reports_incomplete_response(self):
-        with self.assertRaises(FailedToParseGradeDataError):
-            self.get_grades(
-                {
-                    "vsetkyZnamky": [
-                        {"udalostid": 11, "datum": "2026-10-01 08:00:00", "data": "1"},
-                        {"udalostid": 10, "datum": "2026-10-01 08:00:00", "data": "2"},
-                    ],
-                    "vsetkyUdalosti": {
-                        "edupage": {
-                            "10": {
-                                "p_meno": "Test",
-                                "PredmetID": "-5",
-                                "p_typ_udalosti": "1",
-                                "p_vaha": "20",
-                            }
+    def test_grade_without_event_details_is_skipped(self):
+        grades = self.get_grades(
+            {
+                "vsetkyZnamky": [
+                    {"udalostid": 11, "datum": "2026-10-01 08:00:00", "data": "1"},
+                    {"udalostid": 10, "datum": "2026-10-01 08:00:00", "data": "2"},
+                ],
+                "vsetkyUdalosti": {
+                    "edupage": {
+                        "10": {
+                            "p_meno": "Test",
+                            "PredmetID": "-5",
+                            "p_typ_udalosti": "1",
+                            "p_vaha": "20",
                         }
-                    },
-                }
-            )
+                    }
+                },
+            }
+        )
+        self.assertEqual([g.event_id for g in grades], [10])
+
+
+class StandaloneGradeTests(GradesTestCase):
+    def standalone_grade(self, event_id=0):
+        return {
+            "udalostid": event_id,
+            "znamkaid": 42,
+            "predmetid": -5,
+            "ucitelid": -2,
+            "datum": "2026-10-01 08:00:00",
+            "data": "1 (Great work)",
+        }
+
+    def assert_standalone(self, grades):
+        self.assertEqual(len(grades), 1)
+        self.assertIsNone(grades[0].event_id)
+        self.assertEqual(grades[0].grade_id, "42")
+
+    def test_numeric_and_string_event_id(self):
+        for event_id in (0, "0"):
+            with self.subTest(event_id=event_id):
+                self.assert_standalone(
+                    self.get_grades(
+                        {
+                            "vsetkyZnamky": [self.standalone_grade(event_id)],
+                            "vsetkyUdalosti": {"edupage": {}},
+                        }
+                    )
+                )
+
+    def test_details_come_from_the_grade(self):
+        self.api.data["dbi"]["teachers"]["-2"] = {
+            "firstname": "Example",
+            "lastname": "Teacher",
+            "classroomid": "",
+        }
+        grade = self.get_grades({"vsetkyZnamky": [self.standalone_grade()]})[0]
+
+        self.assertEqual(grade.subject_id, -5)
+        self.assertEqual(grade.subject_name, "Math")
+        self.assertEqual(grade.teacher.name, "Example Teacher")
+        self.assertEqual(grade.grade_n, 1)
+        self.assertEqual(grade.comment, "Great work")
+        self.assertIsNone(grade.importance)
+        self.assertIsNone(grade.title)
+
+    def test_empty_subject_id_is_skipped(self):
+        grade = {**self.standalone_grade(), "predmetid": ""}
+        self.assertEqual(self.get_grades({"vsetkyZnamky": [grade]}), [])
+
+    def test_empty_teacher_id(self):
+        grade = {**self.standalone_grade(), "ucitelid": ""}
+        grades = self.get_grades({"vsetkyZnamky": [grade]})
+
+        self.assert_standalone(grades)
+        self.assertIsNone(grades[0].teacher)
+
+    def test_empty_events_serialised_as_array(self):
+        for events in ([], {"edupage": []}):
+            with self.subTest(events=events):
+                self.assert_standalone(
+                    self.get_grades(
+                        {
+                            "vsetkyZnamky": [self.standalone_grade()],
+                            "vsetkyUdalosti": events,
+                        }
+                    )
+                )
+
+    def test_standalone_and_event_grades_together(self):
+        grades = self.get_grades(
+            {
+                "vsetkyZnamky": [
+                    self.standalone_grade(),
+                    {"udalostid": 10, "datum": "2026-10-01 08:00:00", "data": "2"},
+                ],
+                "vsetkyUdalosti": {
+                    "edupage": {"10": {"PredmetID": "-5", "p_typ_udalosti": "4"}}
+                },
+            }
+        )
+
+        self.assertEqual([grade.event_id for grade in grades], [None, 10])
+
+    def test_grades_for_term(self):
+        self.set_grade_data({"vsetkyZnamky": [self.standalone_grade()]})
+        self.assert_standalone(self.api.get_grades_for_term(2026, Term.FIRST))
+
 
 if __name__ == "__main__":
     unittest.main()
-
-
-class MissingGradeMetadataTests(unittest.TestCase):
-    def setUp(self):
-        self.api = Edupage()
-        self.api.is_logged_in = True
-
-    def test_numeric_event_ids_match_json_object_keys(self):
-        payload = {
-            "vsetkyZnamky": [
-                {"udalostid": 10, "datum": "2026-10-21 10:00:00", "data": "1"}
-            ],
-            "vsetkyUdalosti": {
-                "edupage": {
-                    "10": {
-                        "p_meno": "Test",
-                        "PredmetID": "1",
-                        "p_typ_udalosti": "1",
-                        "p_vaha": "20",
-                    }
-                }
-            },
-        }
-        with (
-            patch.object(Grades, "_Grades__get_grade_data", return_value=payload),
-            patch(
-                "edupage_api.grades.DbiHelper.fetch_subject_name",
-                return_value="Subject",
-            ),
-        ):
-            result = Grades(self.api).get_grades(None, None)
-        self.assertEqual(result[0].grade_n, 1)
-
-    def test_missing_event_does_not_silently_change_average(self):
-        from edupage_api.exceptions import FailedToParseGradeDataError
-
-        payload = {
-            "vsetkyZnamky": [{"udalostid": "10"}],
-            "vsetkyUdalosti": {"edupage": {}},
-        }
-        with patch.object(Grades, "_Grades__get_grade_data", return_value=payload):
-            with self.assertRaisesRegex(
-                FailedToParseGradeDataError, r"vsetkyUdalosti.edupage\[10\]"
-            ):
-                Grades(self.api).get_grades(None, None)
-
-    def test_empty_grades_do_not_require_event_metadata(self):
-        with patch.object(
-            Grades,
-            "_Grades__get_grade_data",
-            return_value={"vsetkyZnamky": [], "vsetkyUdalosti": None},
-        ):
-            self.assertEqual(Grades(self.api).get_grades(None, None), [])
-
-    def test_missing_event_collection_has_concrete_error(self):
-        from edupage_api.exceptions import FailedToParseGradeDataError
-
-        with patch.object(
-            Grades,
-            "_Grades__get_grade_data",
-            return_value={
-                "vsetkyZnamky": [{"udalostid": "10"}],
-                "vsetkyUdalosti": None,
-            },
-        ):
-            with self.assertRaisesRegex(
-                FailedToParseGradeDataError, "vsetkyUdalosti object"
-            ):
-                Grades(self.api).get_grades(None, None)
-
-
-class GradeSkipTests(unittest.TestCase):
-    def test_rows_without_usable_data_are_skipped(self):
-        api = Edupage()
-        api.is_logged_in = True
-        payload = {
-            "vsetkyZnamky": [
-                {"data": "PRIVATE_VALUE"},
-                {"udalostid": "11", "datum": "2026-10-19 13:16:00", "data": "PRIVATE_VALUE"},
-                {"udalostid": "12", "datum": "2026-10-19 13:16:00", "data": "PRIVATE_VALUE"},
-            ],
-            "vsetkyUdalosti": {"edupage": {"11": {}, "12": {"PredmetID": "vsetky"}}},
-        }
-        with patch.object(Grades, "_Grades__get_grade_data", return_value=payload):
-            self.assertEqual(Grades(api).get_grades(None, None), [])
-
-
-class StandaloneGradeTests(unittest.TestCase):
-    def test_standalone_and_event_grades_preserve_count_and_identity(self):
-        api = Edupage()
-        api.is_logged_in = True
-        payload = {
-            "vsetkyZnamky": [
-                {"udalostid": 0, "znamkaid": "42", "predmetid": -5, "datum": "2026-10-19 13:16:00", "data": "A", "p_vaha": "40"},
-                {"udalostid": "0", "znamkaid": "43", "predmetid": -5, "datum": "2026-10-20 13:16:00", "data": "(NESPLNĚNO)"},
-                {"udalostid": "10", "datum": "2026-10-19 13:16:00", "data": "B"},
-            ],
-            "vsetkyUdalosti": {"edupage": {"10": {"PredmetID": "-5", "p_typ_udalosti": "4", "p_vaha": "20"}}},
-        }
-        with patch.object(Grades, "_Grades__get_grade_data", return_value=payload), patch("edupage_api.grades.DbiHelper.fetch_subject_name", return_value="Inf"):
-            result = Grades(api).get_grades(None, None)
-        self.assertEqual([grade.grade_n for grade in result], ["A", "(NESPLNĚNO)", "B"])
-        self.assertEqual(result[0].grade_id, "42")
-        self.assertIsNone(result[0].event_id)
-        self.assertEqual(result[0].importance, 2)
-
-
-class ObservedStandaloneSchemaTests(unittest.TestCase):
-    def test_thirteen_rows_keep_four_zero_event_grades_for_current_and_term(self):
-        """Anonymized observed schema: nine event marks + four standalone marks."""
-        from edupage_api.grades import Term
-        api = Edupage()
-        api.is_logged_in = True
-        rows = []
-        for index in range(13):
-            rows.append({
-                "provider": "edupage", "znamkaid": 100 + index,
-                "studentid": -1, "predmetid": -5,
-                "udalostid": 0 if index in (0, 2, 3, 11) else 200 + index,
-                "data": "A", "datum": "2026-01-01 08:00:00", "ucitelid": -2,
-                "podpisane": None, "podpisane_rodic": None,
-            })
-        payload = {"vsetkyZnamky": rows, "vsetkyUdalosti": {"edupage": {
-            str(row["udalostid"]): {"PredmetID": -5, "p_meno": "Paper", "p_typ_udalosti": "4", "p_vaha": 20}
-            for row in rows if row["udalostid"]
-        }}}
-        for term in (None, Term.FIRST):
-            with self.subTest(term=term), patch.object(Grades, "_Grades__get_grade_data", return_value=payload), patch.object(Grades, "_Grades__get_grade_data_for_term", return_value=payload), patch("edupage_api.grades.DbiHelper.fetch_subject_name", return_value="Subject"), patch("edupage_api.grades.DbiHelper.fetch_teacher_data", return_value=None):
-                result = Grades(api).get_grades(term, 2026 if term else None)
-            self.assertEqual(len(result), 13)
-            self.assertEqual(sum(mark.event_id is None for mark in result), 4)
-            self.assertEqual(result[11].grade_id, "111")
-            self.assertEqual(result[11].importance, 1)

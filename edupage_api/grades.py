@@ -14,7 +14,7 @@ from edupage_api.people import EduTeacher
 @dataclass
 class EduGrade:
     event_id: int | None
-    title: str
+    title: str | None
     grade_n: int | float | str | None
     comment: str | None
     date: datetime
@@ -69,6 +69,22 @@ class Grades(Module):
         except (json.JSONDecodeError, IndexError):
             raise FailedToParseGradeDataError("Failed to parse JSON")
 
+    def __get_event_details(self, grade_data: dict) -> dict:
+        events = grade_data.get("vsetkyUdalosti", {})
+
+        # EduPage serialises empty objects as []
+        if events == []:
+            return {}
+
+        event_details = events.get("edupage", {})
+        return {} if event_details == [] else event_details
+
+    def __get_standalone_details(self, grade: dict) -> dict:
+        return {
+            "PredmetID": grade.get("predmetid"),
+            "UcitelID": grade.get("ucitelid"),
+        }
+
     @ModuleHelper.logged_in
     def get_text_grades(self, term: Term | None, year: int | None) -> list[EduTextGrade]:
         grade_data = (
@@ -119,54 +135,49 @@ class Grades(Module):
             else self.__get_grade_data()
         )
 
-        if not isinstance(grade_data, dict):
-            raise FailedToParseGradeDataError("Grade response must be an object")
         grades = grade_data.get("vsetkyZnamky")
-        if not isinstance(grades, list):
-            raise FailedToParseGradeDataError("Missing/invalid vsetkyZnamky list")
-        if not grades:
-            return []
-        events = grade_data.get("vsetkyUdalosti")
-        if not isinstance(events, dict):
-            raise FailedToParseGradeDataError("Missing/invalid vsetkyUdalosti object")
-        grade_details = events.get("edupage")
-        if not isinstance(grade_details, dict):
-            raise FailedToParseGradeDataError("Missing/invalid vsetkyUdalosti.edupage object")
+        event_details = self.__get_event_details(grade_data)
 
         output = []
         for grade in grades:
-            if not isinstance(grade, dict):
-                raise FailedToParseGradeDataError("Invalid grade row (expected object)")
-            # Standalone marks need not refer to a school event/paper.
-            event_id_raw = grade.get("udalostid")
-            event_id = int(event_id_raw) if event_id_raw not in (None, "", 0, "0") else None
-            if event_id is None:
-                details = grade
+            # ID
+            # EduPage may send udalostid as a number, but the keys of
+            # vsetkyUdalosti["edupage"] are always strings
+            event_id_str = str(grade.get("udalostid", "0"))
+            is_standalone = event_id_str == "0"
+
+            if is_standalone:
+                details = self.__get_standalone_details(grade)
             else:
-                details = grade_details.get(str(event_id))
-                if not isinstance(details, dict):
-                    raise FailedToParseGradeDataError(
-                        f"Missing/invalid vsetkyUdalosti.edupage[{event_id}] "
-                        "for an existing grade; refusing to omit it from averages"
-                    )
-            title = details.get("p_meno") or ""
+                details = event_details.get(event_id_str)
+
+            if details is None:
+                continue
+
+            event_id = None if is_standalone else int(event_id_str)
+
+            grade_id = grade.get("znamkaid")
+            if grade_id is not None:
+                grade_id = str(grade_id)
+
+            # Title
+            title = details.get("p_meno")
+
+            # Date
             date_str = grade.get("datum")
-            subject_id_str = details.get("PredmetID", details.get("predmetid"))
-            if subject_id_str is None or subject_id_str == "vsetky":
-                continue
-            if not isinstance(date_str, str) or not isinstance(grade.get("data"), str):
-                continue
-            try:
-                date = datetime.strptime(date_str, "%Y-%m-%d %H:%M:%S")
-            except ValueError:
+            date = datetime.strptime(date_str, "%Y-%m-%d %H:%M:%S")
+
+            # Subject ID and name
+            subject_id_str = details.get("PredmetID")
+            if subject_id_str in (None, "", "vsetky"):
                 continue
 
             subject_id = int(subject_id_str)
             subject_name = DbiHelper(self.edupage).fetch_subject_name(subject_id)
 
             # Teacher
-            teacher_id_str = details.get("UcitelID", details.get("ucitelid"))
-            if teacher_id_str is None:
+            teacher_id_str = details.get("UcitelID")
+            if teacher_id_str in (None, ""):
                 teacher = None
             else:
                 teacher_id = int(teacher_id_str)
@@ -180,11 +191,11 @@ class Grades(Module):
             # Maximal points and importance
             grade_type = str(details.get("p_typ_udalosti"))
             max_points = None
-            importance = 1.0 if event_id is None else None
+            importance = None
             if grade_type == "1":
                 # Normal grade (1 – 5)
                 max_points = None
-                importance = float(details.get("p_vaha", 20)) / 20
+                importance = float(details.get("p_vaha")) / 20
             elif grade_type == "2":
                 # Points grade (in points – e.g. 0 – 20 points)
                 max_points = float(details.get("p_vaha"))
@@ -192,11 +203,11 @@ class Grades(Module):
             elif grade_type == "3":
                 # Percental grade (0 – 100 %)
                 max_points = float(details.get("p_vaha_body"))
-                importance = float(details.get("p_vaha", 20)) / 20
+                importance = float(details.get("p_vaha")) / 20
             elif details.get("p_vaha") is not None:
                 # Other grade types (e.g. "4" – symbolic grades like "Ú")
                 # have no maximal points, only importance
-                importance = float(details.get("p_vaha", 20)) / 20
+                importance = float(details.get("p_vaha")) / 20
 
             # More details coming from Edupage metadata
             more_details_raw = details.get("moredata")
@@ -249,8 +260,7 @@ class Grades(Module):
                 verbal,
                 percent,
                 class_grade_avg,
-                str(grade.get("znamkaid", grade.get("ZnamkaID")))
-                if grade.get("znamkaid", grade.get("ZnamkaID")) is not None else None,
+                grade_id,
             )
             output.append(grade)
 

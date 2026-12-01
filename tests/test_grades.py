@@ -167,8 +167,8 @@ class MissingGradeMetadataTests(unittest.TestCase):
                 Grades(self.api).get_grades(None, None)
 
 
-class GradeSkipLoggingTests(unittest.TestCase):
-    def test_skip_reasons_and_counts_without_grade_values(self):
+class GradeSkipTests(unittest.TestCase):
+    def test_rows_without_usable_data_are_skipped(self):
         api = Edupage()
         api.is_logged_in = True
         payload = {
@@ -179,12 +179,8 @@ class GradeSkipLoggingTests(unittest.TestCase):
             ],
             "vsetkyUdalosti": {"edupage": {"11": {}, "12": {"PredmetID": "vsetky"}}},
         }
-        with patch.object(Grades, "_Grades__get_grade_data", return_value=payload), self.assertLogs("edupage_api.grades", level="DEBUG") as captured:
+        with patch.object(Grades, "_Grades__get_grade_data", return_value=payload):
             self.assertEqual(Grades(api).get_grades(None, None), [])
-        log = " ".join(captured.output)
-        for reason in ("keys=['data']", "missing_subject_id", "all_subjects", "received=3 parsed=0 skipped=3"):
-            self.assertIn(reason, log)
-        self.assertNotIn("PRIVATE_VALUE", log)
 
 
 class StandaloneGradeTests(unittest.TestCase):
@@ -205,7 +201,6 @@ class StandaloneGradeTests(unittest.TestCase):
         self.assertEqual(result[0].grade_id, "42")
         self.assertIsNone(result[0].event_id)
         self.assertEqual(result[0].importance, 2)
-        self.assertEqual(api.grade_read_report, {"received": 3, "parsed": 3, "skipped": 0, "skip_reasons": {}})
 
 
 class ObservedStandaloneSchemaTests(unittest.TestCase):
@@ -234,17 +229,3 @@ class ObservedStandaloneSchemaTests(unittest.TestCase):
             self.assertEqual(sum(mark.event_id is None for mark in result), 4)
             self.assertEqual(result[11].grade_id, "111")
             self.assertEqual(result[11].importance, 1)
-            self.assertEqual(api.grade_read_report["skipped"], 0)
-
-
-class GradeReportAtomicityTests(unittest.TestCase):
-    def test_failed_read_does_not_replace_last_successful_report(self):
-        from edupage_api.exceptions import FailedToParseGradeDataError
-        api = Edupage()
-        api.is_logged_in = True
-        previous = {"received": 7, "parsed": 7, "skipped": 0, "skip_reasons": {}}
-        api.grade_read_report = previous
-        payload = {"vsetkyZnamky": [{"udalostid": 10}], "vsetkyUdalosti": {"edupage": {}}}
-        with patch.object(Grades, "_Grades__get_grade_data", return_value=payload), self.assertRaises(FailedToParseGradeDataError):
-            Grades(api).get_grades(None, None)
-        self.assertIs(api.grade_read_report, previous)

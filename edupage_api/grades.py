@@ -1,5 +1,4 @@
 import json
-import logging
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
@@ -10,9 +9,6 @@ from edupage_api.dbi import DbiHelper
 from edupage_api.exceptions import FailedToParseGradeDataError
 from edupage_api.module import Module, ModuleHelper
 from edupage_api.people import EduTeacher
-
-
-_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass
@@ -128,17 +124,7 @@ class Grades(Module):
         grades = grade_data.get("vsetkyZnamky")
         if not isinstance(grades, list):
             raise FailedToParseGradeDataError("Missing/invalid vsetkyZnamky list")
-        _LOGGER.debug("Grade parser: received=%d term=%s year=%s", len(grades), term, year)
-        report = {"received": len(grades), "parsed": 0, "skipped": 0, "skip_reasons": {}}
-
-        def skip(row_index, row, reason):
-            report["skipped"] += 1
-            report["skip_reasons"][reason] = report["skip_reasons"].get(reason, 0) + 1
-            _LOGGER.warning("Grade row skipped: row=%d reason=%s keys=%s",
-                            row_index, reason, sorted(row))
-
         if not grades:
-            self.edupage.grade_read_report = report
             return []
         events = grade_data.get("vsetkyUdalosti")
         if not isinstance(events, dict):
@@ -148,14 +134,13 @@ class Grades(Module):
             raise FailedToParseGradeDataError("Missing/invalid vsetkyUdalosti.edupage object")
 
         output = []
-        for row_index, grade in enumerate(grades):
+        for grade in grades:
             if not isinstance(grade, dict):
                 raise FailedToParseGradeDataError("Invalid grade row (expected object)")
             # Standalone marks need not refer to a school event/paper.
             event_id_raw = grade.get("udalostid")
             event_id = int(event_id_raw) if event_id_raw not in (None, "", 0, "0") else None
             if event_id is None:
-                _LOGGER.debug("Grade row without event: row=%d keys=%s", row_index, sorted(grade))
                 details = grade
             else:
                 details = grade_details.get(str(event_id))
@@ -168,15 +153,12 @@ class Grades(Module):
             date_str = grade.get("datum")
             subject_id_str = details.get("PredmetID", details.get("predmetid"))
             if subject_id_str is None or subject_id_str == "vsetky":
-                skip(row_index, grade, "missing_subject_id" if subject_id_str is None else "all_subjects")
                 continue
             if not isinstance(date_str, str) or not isinstance(grade.get("data"), str):
-                skip(row_index, grade, "missing_date_or_grade")
                 continue
             try:
                 date = datetime.strptime(date_str, "%Y-%m-%d %H:%M:%S")
             except ValueError:
-                skip(row_index, grade, "invalid_date")
                 continue
 
             subject_id = int(subject_id_str)
@@ -271,9 +253,5 @@ class Grades(Module):
                 if grade.get("znamkaid", grade.get("ZnamkaID")) is not None else None,
             )
             output.append(grade)
-            report["parsed"] += 1
 
-        _LOGGER.debug("Grade parser: received=%d parsed=%d skipped=%d",
-                      len(grades), len(output), len(grades) - len(output))
-        self.edupage.grade_read_report = report
         return output

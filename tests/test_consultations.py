@@ -111,3 +111,38 @@ class ConsultationTests(unittest.TestCase):
         self.assertEqual(result[0].starts_at.isoformat(), "2026-11-10T12:00:00+00:00")
         self.assertEqual(self.api.session.post.call_count, 1)
         self.assertNotIn("akcia=", self.api.session.post.call_args.args[0])
+
+    def get_consultations(self, **data):
+        data = {"hodinyVsetci": {}, "rezervacie": [], **data}
+        self.set_responses(response(html("konzultacneHodinyScheduler2", data)))
+
+        return self.api.get_consultations().consultations
+
+    def consultation_row(self):
+        return {"konzultaciaid": "2", "ucitelid": "-1", "timeframe": "30"}
+
+    def test_no_consultations_serialised_as_array(self):
+        self.assertEqual(self.get_consultations(hodinyVsetci=[]), [])
+
+    def test_day_can_be_a_list_or_an_object(self):
+        row = self.consultation_row()
+        for day in ([row], {"0": row}):
+            with self.subTest(day=day):
+                consultations = self.get_consultations(
+                    hodinyVsetci={"2026-11-10": day}
+                )
+                self.assertEqual([c.consultation_id for c in consultations], ["2"])
+
+    def test_teaches_student(self):
+        cases = [
+            ({"coUci": {"-1": {"5": {"7": 1}}}}, True),
+            ({"coUci": {"-2": {"5": {"7": 1}}}}, False),
+            ({"coUci": []}, False),
+            ({}, None),
+        ]
+        for data, expected in cases:
+            with self.subTest(data=data):
+                consultations = self.get_consultations(
+                    hodinyVsetci={"2026-11-10": [self.consultation_row()]}, **data
+                )
+                self.assertIs(consultations[0].teaches_student, expected)

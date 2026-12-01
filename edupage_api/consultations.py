@@ -19,7 +19,6 @@ class Consultation:
     booking_closes_at: datetime | None
     note: str = ""
     teaches_student: bool | None = None
-    is_class_teacher: bool = False
 
 
 @dataclass
@@ -54,10 +53,22 @@ class Consultations(ParticipationModule):
             self._request("/calendar/?cmd=KonzultacneHodinyScheduler").text,
             "konzultacneHodinyScheduler2",
         )
-        if not isinstance(data.get("hodinyVsetci"), dict):
+        consultations_by_day = data.get("hodinyVsetci")
+        # EduPage serialises empty objects as []
+        if consultations_by_day == []:
+            consultations_by_day = {}
+        if not isinstance(consultations_by_day, dict):
             raise MissingDataException("EduPage consultation blocks missing")
+
+        taught_by_teacher = data.get("coUci")
+        if taught_by_teacher == []:
+            taught_by_teacher = {}
+
         blocks = []
-        for rows in data["hodinyVsetci"].values():
+        for rows in consultations_by_day.values():
+            if isinstance(rows, dict):
+                rows = rows.values()
+
             for row in rows:
                 blocks.append(
                     Consultation(
@@ -72,8 +83,8 @@ class Consultations(ParticipationModule):
                         _date(row.get("prihlasovanie_odkedy"), self.timezone),
                         _date(row.get("prihlasovanie_dokedy"), self.timezone),
                         row.get("poznamka") or "",
-                        bool((data.get("coUci") or {}).get(str(row["ucitelid"])))
-                        if isinstance(data.get("coUci"), dict)
+                        bool(taught_by_teacher.get(str(row["ucitelid"])))
+                        if isinstance(taught_by_teacher, dict)
                         else None,
                     )
                 )

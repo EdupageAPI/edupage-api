@@ -1,11 +1,20 @@
 import json
 from dataclasses import dataclass, field
 from datetime import datetime
+from enum import Enum
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from edupage_api.exceptions import MissingDataException
 from edupage_api.module import ModuleHelper
 from edupage_api.participation import ParticipationModule, _bootstrap, _date, _true
+
+
+class RegistrationParticipants(str, Enum):
+    STUDENTS = "0"
+    STUDENTS_WITH_PARENT_CONFIRMATION = "1"
+    PARENTS_AND_ADULT_STUDENTS = "2"
+    PARENTS = "3"
+    STUDENTS_HIDDEN_FROM_PARENTS = "4"
 
 
 @dataclass
@@ -40,7 +49,7 @@ class Registration:
     parent_confirmed: bool = False
     targets: list[RegistrationTarget] = field(default_factory=list)
     selection: list[RegistrationSelection] = field(default_factory=list)
-    requires_parent_confirmation: bool = False
+    allowed_participants: RegistrationParticipants | None = None
 
 
 @dataclass
@@ -75,6 +84,15 @@ class Registrations(ParticipationModule):
         if not isinstance(result, dict):
             raise MissingDataException("Expected EduPage view object")
         return result
+
+    def __parse_allowed_participants(self, action: dict) -> RegistrationParticipants | None:
+        settings = action.get("data")
+        if not isinstance(settings, dict):
+            return None
+
+        return ModuleHelper.parse_enum(
+            str(settings.get("parents_block")), RegistrationParticipants
+        )
 
     @ModuleHelper.logged_in
     def get_registrations(self):
@@ -132,7 +150,7 @@ class Registrations(ParticipationModule):
             _true(data.get("parentConfirmed")),
             targets,
             selections,
-            str((row.get("data") or {}).get("parents_block") or "") in ("1", "2", "3"),
+            self.__parse_allowed_participants(row),
         )
 
     @ModuleHelper.logged_in

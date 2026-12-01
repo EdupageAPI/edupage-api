@@ -10,7 +10,7 @@ from edupage_api.exceptions import (
     MissingDataException,
     NotLoggedInException,
 )
-from edupage_api.registrations import Registrations
+from edupage_api.registrations import RegistrationParticipants, Registrations
 
 
 def html(widget, data):
@@ -191,3 +191,28 @@ class RegistrationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.module._request(path)
         self.api.session.post.assert_not_called()
+
+    def get_allowed_participants(self, data):
+        action = {"actionid": "1", "data": data}
+        self.set_responses(self.detail(actionData=action))
+
+        return self.api.get_registration("1").allowed_participants
+
+    def test_allowed_participants(self):
+        for participants in RegistrationParticipants:
+            with self.subTest(participants=participants):
+                self.assertEqual(
+                    self.get_allowed_participants({"parents_block": participants.value}),
+                    participants,
+                )
+
+    def test_numeric_allowed_participants(self):
+        self.assertEqual(
+            self.get_allowed_participants({"parents_block": 1}),
+            RegistrationParticipants.STUDENTS_WITH_PARENT_CONFIRMATION,
+        )
+
+    def test_unknown_allowed_participants(self):
+        for data in ({"parents_block": "9"}, {}, [], None):
+            with self.subTest(data=data):
+                self.assertIsNone(self.get_allowed_participants(data))

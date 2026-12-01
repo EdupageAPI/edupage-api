@@ -13,8 +13,8 @@ from edupage_api.people import EduTeacher
 
 @dataclass
 class EduGrade:
-    event_id: int
-    title: str
+    event_id: int | None
+    title: str | None
     grade_n: int | float | str | None
     comment: str | None
     date: datetime
@@ -27,6 +27,7 @@ class EduGrade:
     verbal: bool
     percent: float
     class_grade_avg: float | None
+    grade_id: str | None = None
 
 @dataclass
 class EduTextGrade:
@@ -67,6 +68,22 @@ class Grades(Module):
             return self.__parse_grade_data(response)
         except (json.JSONDecodeError, IndexError):
             raise FailedToParseGradeDataError("Failed to parse JSON")
+
+    def __get_event_details(self, grade_data: dict) -> dict:
+        events = grade_data.get("vsetkyUdalosti", {})
+
+        # Edupage serialises empty objects as []
+        if events == []:
+            return {}
+
+        event_details = events.get("edupage", {})
+        return {} if event_details == [] else event_details
+
+    def __get_standalone_details(self, grade: dict) -> dict:
+        return {
+            "PredmetID": grade.get("predmetid"),
+            "UcitelID": grade.get("ucitelid"),
+        }
 
     @ModuleHelper.logged_in
     def get_text_grades(self, term: Term | None, year: int | None) -> list[EduTextGrade]:
@@ -119,25 +136,31 @@ class Grades(Module):
         )
 
         grades = grade_data.get("vsetkyZnamky")
-        grade_details = grade_data.get("vsetkyUdalosti").get("edupage")
+        event_details = self.__get_event_details(grade_data)
 
         output = []
         for grade in grades:
             # ID
-            event_id_str = grade.get("udalostid")
-            if not event_id_str:
-                continue
-
             # EduPage may send udalostid as a number, but the keys of
             # vsetkyUdalosti["edupage"] are always strings
-            event_id_str = str(event_id_str)
-            event_id = int(event_id_str)
+            event_id_str = str(grade.get("udalostid", "0"))
+            is_standalone = event_id_str == "0"
 
-            # Title
-            details = grade_details.get(event_id_str)
+            if is_standalone:
+                details = self.__get_standalone_details(grade)
+            else:
+                details = event_details.get(event_id_str)
+
             if details is None:
                 continue
 
+            event_id = None if is_standalone else int(event_id_str)
+
+            grade_id = grade.get("znamkaid")
+            if grade_id is not None:
+                grade_id = str(grade_id)
+
+            # Title
             title = details.get("p_meno")
 
             # Date
@@ -146,7 +169,7 @@ class Grades(Module):
 
             # Subject ID and name
             subject_id_str = details.get("PredmetID")
-            if subject_id_str is None or subject_id_str == "vsetky":
+            if subject_id_str in (None, "", "vsetky"):
                 continue
 
             subject_id = int(subject_id_str)
@@ -154,7 +177,7 @@ class Grades(Module):
 
             # Teacher
             teacher_id_str = details.get("UcitelID")
-            if teacher_id_str is None:
+            if teacher_id_str in (None, ""):
                 teacher = None
             else:
                 teacher_id = int(teacher_id_str)
@@ -236,7 +259,8 @@ class Grades(Module):
                 importance,
                 verbal,
                 percent,
-                class_grade_avg
+                class_grade_avg,
+                grade_id,
             )
             output.append(grade)
 

@@ -1,3 +1,4 @@
+import json
 import urllib.parse
 from datetime import datetime
 from enum import Enum
@@ -7,10 +8,12 @@ from typing import Optional
 import requests
 
 from edupage_api.exceptions import (
+    ExpiredSessionException,
     MissingDataException,
     NotAnOnlineLessonError,
     NotLoggedInException,
     NotParentException,
+    RequestError,
 )
 
 
@@ -85,6 +88,36 @@ class ModuleHelper:
             return datetime.strptime(date_string, format)
         except ValueError:
             return None
+
+    @staticmethod
+    def parse_datetime(date_string: str | None) -> datetime | None:
+        if not date_string:
+            return None
+
+        return ModuleHelper.strptime_or_none(date_string, "%Y-%m-%d %H:%M:%S")
+
+    @staticmethod
+    def parse_bool(value: bool | int | str | None) -> bool:
+        return value in (True, "1", "yes")
+
+    @staticmethod
+    def parse_widget_data(html: str, widget: str) -> dict:
+        try:
+            widget_data = html.split(f".{widget}(", 1)[1].lstrip()
+            return json.JSONDecoder().raw_decode(widget_data)[0]
+        except (IndexError, json.JSONDecodeError):
+            raise MissingDataException(f"Edupage didn't return any {widget} data.")
+
+    @staticmethod
+    def assert_successful_response(response: requests.Response):
+        if response.status_code != 200:
+            raise RequestError(
+                f"Edupage returned an error: status={response.status_code}"
+            )
+
+        path = urllib.parse.urlparse(response.url).path
+        if path == "/login" or path.startswith("/login/"):
+            raise ExpiredSessionException("Expired session, try logging in again!")
 
     # Decorators
 

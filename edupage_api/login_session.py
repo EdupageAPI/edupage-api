@@ -63,6 +63,10 @@ class LoginSession(Module):
             "PHPSESSID", session_id, domain=f"{subdomain}.edupage.org"
         )
 
+        # Don't keep the previous login's data if reloading fails
+        self.edupage.is_logged_in = False
+        self.edupage.data = None
+
         response = self.edupage.session.get(request_url)
 
         try:

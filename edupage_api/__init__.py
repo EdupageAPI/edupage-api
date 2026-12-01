@@ -9,6 +9,12 @@ from requests import Response
 from edupage_api.classes import Class, Classes
 from edupage_api.classrooms import Classroom, Classrooms
 from edupage_api.cloud import Cloud, EduCloudFile
+from edupage_api.consultations import (
+    Consultation,
+    ConsultationOverview,
+    Consultations,
+    ConsultationSlot,
+)
 from edupage_api.custom_request import CustomRequest
 from edupage_api.grades import EduGrade, EduTextGrade, Grades, Term
 from edupage_api.login import Login
@@ -26,6 +32,7 @@ from edupage_api.people import (
     People,
     UnknownTeacher,
 )
+from edupage_api.registrations import Registration, RegistrationHistory, Registrations
 from edupage_api.ringing import RingingTime, RingingTimes
 from edupage_api.subjects import Subject, Subjects
 from edupage_api.substitution import Substitution, TimetableChange
@@ -371,6 +378,62 @@ class Edupage(EdupageModule):
             list[str]: The subdomain of each school (including the one you're currently logged into).
         """
         return Parent(self).get_subdomains()
+
+    def get_registrations(self) -> list[Registration]:
+        """Get list of all registrations and surveys available to you, including closed ones.
+
+        Note: This makes a separate request for every registration.
+
+        Returns:
+            list[Registration]: List of `Registration`s.
+        """
+        return Registrations(self).get_registrations()
+
+    def get_registration(self, registration_id: str) -> Registration:
+        """Get a registration or survey by its id.
+
+        Args:
+            registration_id (str): The `registration_id` of a `Registration` or `RegistrationHistory`.
+
+        Returns:
+            Registration: The registration with the specified id.
+        """
+        return Registrations(self).get_registration(registration_id)
+
+    def get_registration_history(self) -> list[RegistrationHistory]:
+        """Get list of the registrations and surveys you participated in.
+
+        Returns:
+            list[RegistrationHistory]: List of `RegistrationHistory` entries.
+
+        Raises:
+            ExpiredSessionException: Your session has expired, log in again.
+            MissingDataException: Edupage returned an unexpected response.
+            RequestError: Edupage returned an error.
+        """
+        return Registrations(self).get_registration_history()
+
+    def get_consultations(self) -> ConsultationOverview:
+        """Get all teacher consultations and your reservations.
+
+        Returns:
+            ConsultationOverview: The consultations and your reservations.
+                A reservation's consultation may not be included in the consultations.
+        """
+        return Consultations(self).get_consultations()
+
+    def get_consultation_slots(
+        self, consultation: Consultation | str
+    ) -> list[ConsultationSlot]:
+        """Get the time slots of a consultation.
+
+        Args:
+            consultation (Consultation | str): The consultation or its `consultation_id`.
+
+        Returns:
+            list[ConsultationSlot]: List of `ConsultationSlot`s.
+        """
+        return Consultations(self).get_consultation_slots(consultation)
 
     @classmethod
     def from_session_id(cls, session_id: str, subdomain: str, username: str):

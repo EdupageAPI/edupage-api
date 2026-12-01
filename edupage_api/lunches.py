@@ -186,8 +186,8 @@ class Lunches(Module):
                         date.strftime("%Y-%m-%d"),
                         boarder_id,
                         quality_average,
-                        quantity_average,
                         quality_ratings,
+                        quantity_average,
                         quantity_ratings,
                     )
                 else:

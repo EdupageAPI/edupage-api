@@ -268,6 +268,13 @@ class BookTests(BookingTestCase):
             free_slot.book(self.api)
 
 
+class UncertainReservationTests(unittest.TestCase):
+    def test_is_not_caught_as_a_rejected_booking(self):
+        self.assertFalse(
+            issubclass(UncertainReservationException, ConsultationException)
+        )
+
+
 class CancelTests(BookingTestCase):
     def cancel(self, *responses, visit_id="7"):
         self.set_responses(*responses)

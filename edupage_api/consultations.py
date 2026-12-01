@@ -462,6 +462,7 @@ class Consultations(Module):
             MissingDataException,
             RequestError,
             RequestException,
+            UncertainReservationException,
             ValueError,
         ) as e:
             raise UncertainReservationException(

@@ -108,7 +108,7 @@ class ReservationNotFoundException(ConsultationException):
     pass
 
 
-class UncertainReservationException(ConsultationException):
+class UncertainReservationException(Exception):
     def __init__(self, message: str, visit_id: str | None = None):
         super().__init__(message)
         self.visit_id = visit_id

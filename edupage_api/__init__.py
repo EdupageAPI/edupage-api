@@ -52,18 +52,6 @@ class Edupage(EdupageModule):
         from edupage_api.consultation_booking import ConsultationBooking
         return ConsultationBooking(self, timezone_name).cancel_consultation(visit_id, dry_run=dry_run)
 
-    def get_registrations(self, timezone_name="Europe/Prague") -> list[Registration]:
-        """Read assigned registration actions and surveys in the current context."""
-        return Registrations(self, timezone_name).get_registrations()
-
-    def get_registration(self, action_id: str, timezone_name="Europe/Prague") -> Registration:
-        """Read an action, its questions and own selections."""
-        return Registrations(self, timezone_name).get_registration(action_id)
-
-    def get_registration_history(self, timezone_name="Europe/Prague") -> list[RegistrationHistory]:
-        """Read own registration participation history."""
-        return Registrations(self, timezone_name).get_registration_history()
-
     def get_consultations(self, timezone_name="Europe/Prague") -> ConsultationOverview:
         """Read teacher consultation blocks and own reservations."""
         return Consultations(self, timezone_name).get_consultations()
@@ -409,6 +397,53 @@ class Edupage(EdupageModule):
             list[str]: The subdomain of each school (including the one you're currently logged into).
         """
         return Parent(self).get_subdomains()
+
+    def get_registrations(self) -> list[Registration]:
+        """Get list of all registrations and surveys available to you.
+
+        The list can also contain registrations that are already closed, check `is_active`,
+        `can_vote`, `opens_at` and `closes_at`.
+
+        Note: This makes a separate request for every registration.
+
+        Returns:
+            list[Registration]: List of `Registration`s.
+
+        Raises:
+            ExpiredSessionException: Your session has expired, log in again.
+            MissingDataException: EduPage returned an unexpected response.
+            RequestError: EduPage returned an error.
+        """
+        return Registrations(self).get_registrations()
+
+    def get_registration(self, registration_id: str) -> Registration:
+        """Get a registration or survey, including its questions and your own selections.
+
+        Args:
+            registration_id (str): The `registration_id` of a `Registration` or `RegistrationHistory`.
+
+        Returns:
+            Registration: The registration with the specified id.
+
+        Raises:
+            ExpiredSessionException: Your session has expired, log in again.
+            MissingDataException: EduPage returned an unexpected response.
+            RequestError: EduPage returned an error.
+        """
+        return Registrations(self).get_registration(registration_id)
+
+    def get_registration_history(self) -> list[RegistrationHistory]:
+        """Get list of the registrations and surveys you participated in.
+
+        Returns:
+            list[RegistrationHistory]: List of `RegistrationHistory` entries.
+
+        Raises:
+            ExpiredSessionException: Your session has expired, log in again.
+            MissingDataException: EduPage returned an unexpected response.
+            RequestError: EduPage returned an error.
+        """
+        return Registrations(self).get_registration_history()
 
     @classmethod
     def from_session_id(cls, session_id: str, subdomain: str, username: str):

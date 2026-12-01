@@ -17,10 +17,6 @@ def _date(value, tz):
     return datetime.fromisoformat(value).replace(tzinfo=ZoneInfo(tz)) if value else None
 
 
-def _true(value):
-    return value is True or value in (1, "1", "yes")
-
-
 class _HTML(HTMLParser):
     def __init__(self, text):
         super().__init__()

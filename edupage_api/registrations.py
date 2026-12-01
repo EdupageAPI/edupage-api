@@ -1,15 +1,16 @@
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, urlsplit
+
+from requests import Response
 
 from edupage_api.exceptions import MissingDataException
-from edupage_api.module import ModuleHelper
-from edupage_api.participation import ParticipationModule, _bootstrap, _date, _true
+from edupage_api.module import Module, ModuleHelper
 
 
-class RegistrationParticipants(str, Enum):
+class AllowedParticipants(str, Enum):
     STUDENTS = "0"
     STUDENTS_WITH_PARENT_CONFIRMATION = "1"
     PARENTS_AND_ADULT_STUDENTS = "2"
@@ -17,152 +18,192 @@ class RegistrationParticipants(str, Enum):
     STUDENTS_HIDDEN_FROM_PARENTS = "4"
 
 
+class RegistrationSelectionStatus(str, Enum):
+    CONFIRMED = "ok"
+    RESERVED = "reserved"
+    ANSWERED = "answered"
+
+
 @dataclass
 class RegistrationSelection:
     target_id: str
-    status: str
-    answers: object = None
-    parent_confirmed_at: datetime | None = None
-    reserved_until: datetime | None = None
+    status: RegistrationSelectionStatus | None
+    answers: dict | list | None
+    parent_confirmed_at: datetime | None
+    reserved_until: datetime | None
 
 
 @dataclass
 class RegistrationTarget:
     target_id: str
     name: str
-    question: object = None
-    minimum: int | None = None
-    maximum: int | None = None
-    confirmed_count: int | None = None
-    reserved_count: int | None = None
+
+    # EduPage's JSON of the question, if this target is a question of a survey
+    question: dict | None
+
+    min_users: int | None
+    max_users: int | None
+    confirmed_count: int | None
+    reserved_count: int | None
 
 
 @dataclass
 class Registration:
-    action_id: str
+    registration_id: str
     name: str
-    note: str = ""
-    opens_at: datetime | None = None
-    closes_at: datetime | None = None
-    active: bool = False
-    votable: bool = False
-    parent_confirmed: bool = False
-    targets: list[RegistrationTarget] = field(default_factory=list)
-    selection: list[RegistrationSelection] = field(default_factory=list)
-    allowed_participants: RegistrationParticipants | None = None
+    note: str | None
+    opens_at: datetime | None
+    closes_at: datetime | None
+    is_active: bool
+    can_vote: bool
+    is_parent_confirmed: bool
+    allowed_participants: AllowedParticipants | None
+    targets: list[RegistrationTarget]
+    selections: list[RegistrationSelection]
 
 
 @dataclass
 class RegistrationHistory:
-    action_id: str
+    registration_id: str
     name: str
     timestamp: datetime | None
 
 
-def _number(value):
-    return int(value) if value not in (None, "") else None
+class Registrations(Module):
+    def __request(self, params: dict, data: dict | None = None) -> Response:
+        request_url = f"https://{self.edupage.subdomain}.edupage.org/signin/"
+        response = self.edupage.session.post(request_url, params=params, data=data)
 
+        ModuleHelper.assert_successful_response(response)
+        return response
 
-class Registrations(ParticipationModule):
-    def _view(self, path, widget, view):
-        bootstrap = _bootstrap(self._request(path).text, widget)
-        # Never forward arbitrary URLs/commands from returned JavaScript.
-        form = urlsplit(bootstrap["formurl"])
-        if form.path != urlsplit(path).path or form.scheme or form.netloc:
-            raise MissingDataException("Unexpected EduPage form URL")
-        params = parse_qs(form.query)
-        jwid = params.get("jwid", [None])[0]
-        if not jwid:
-            raise MissingDataException("EduPage form identifier missing")
-        command = parse_qs(urlsplit(path).query)["cmd"][0]
-        query = urlencode({"cmd": command, "jwid": jwid, "akcia": "getData"})
-        response = self._request(f"{form.path}?{query}", {"pohlad": view})
+    def __get_form_id(self) -> str:
+        page = self.__request({"cmd": "SigninHome"}).text
+        form_url = ModuleHelper.parse_widget_data(page, "signinHome").get("formurl", "")
+
+        form_params = parse_qs(urlsplit(form_url).query)
+        if "jwid" not in form_params:
+            raise MissingDataException("EduPage didn't return a form id.")
+
+        return form_params["jwid"][0]
+
+    def __get_view_items(self, view: str, items_key: str) -> list[dict]:
+        params = {
+            "cmd": "SigninHome",
+            "jwid": self.__get_form_id(),
+            "akcia": "getData",
+        }
+        response = self.__request(params, {"pohlad": view})
+
         try:
-            result = response.json()
-        except ValueError as exc:
-            raise MissingDataException("Expected EduPage JSON view") from exc
-        if not isinstance(result, dict):
-            raise MissingDataException("Expected EduPage view object")
-        return result
+            return response.json()[items_key]
+        except (ValueError, KeyError, TypeError):
+            raise MissingDataException(f"EduPage didn't return any {items_key}.")
 
-    def __parse_allowed_participants(self, action: dict) -> RegistrationParticipants | None:
+    def __parse_allowed_participants(self, action: dict) -> AllowedParticipants | None:
         settings = action.get("data")
         if not isinstance(settings, dict):
             return None
 
         return ModuleHelper.parse_enum(
-            str(settings.get("parents_block")), RegistrationParticipants
+            str(settings.get("parents_block")), AllowedParticipants
         )
 
-    @ModuleHelper.logged_in
-    def get_registrations(self):
-        """List assigned actions, including closed actions; fetch each detail."""
-        data = self._view("/signin/?cmd=SigninHome", "signinHome", "openableActions")
-        if not isinstance(data.get("actions"), list):
-            raise MissingDataException("EduPage actions missing")
-        ids = dict.fromkeys(str(r["actionid"]) for r in data["actions"])
-        return [self.get_registration(action_id) for action_id in ids]
+    def __parse_count(self, count: int | str | None) -> int | None:
+        return None if count in (None, "") else int(count)
 
-    @ModuleHelper.logged_in
-    def get_registration(self, action_id):
-        """Read questions, options and own selections without voting."""
-        path = "/signin/?" + urlencode(
-            {"cmd": "SigninActionPlayer", "actionid": str(action_id)}
+    def __parse_question(self, target: dict) -> dict | None:
+        target_data = target.get("data")
+        if not isinstance(target_data, dict) or target_data.get("type") != "card":
+            return None
+
+        return target_data.get("content")
+
+    def __parse_target(self, target: dict) -> RegistrationTarget:
+        return RegistrationTarget(
+            str(target.get("targetid")),
+            target.get("name"),
+            self.__parse_question(target),
+            self.__parse_count(target.get("min_users")),
+            self.__parse_count(target.get("max_users")),
+            self.__parse_count(target.get("confirmed_count")),
+            self.__parse_count(target.get("reserved_count")),
         )
-        data = _bootstrap(self._request(path).text, "signinactionplayer")
-        row = data["actionData"]
-        targets = []
-        for target in row.get("targets") or []:
-            content = target.get("data") or {}
-            targets.append(
-                RegistrationTarget(
-                    str(target["targetid"]),
-                    target.get("name") or "",
-                    content.get("content") if content.get("type") == "card" else None,
-                    _number(target.get("min_users")),
-                    _number(target.get("max_users")),
-                    _number(target.get("confirmed_count")),
-                    _number(target.get("reserved_count")),
-                )
-            )
-        selections = []
-        for target_id, selection in (data.get("selection") or {}).items():
-            answers = selection.get("answers")
-            if isinstance(answers, str):
-                answers = json.loads(answers)
-            selections.append(
-                RegistrationSelection(
-                    str(target_id),
-                    selection.get("stav") or "unknown",
-                    answers,
-                    _date(selection.get("parent_confirmed"), self.timezone),
-                    _date(selection.get("reserved_till"), self.timezone),
-                )
-            )
+
+    def __parse_answers(self, answers: str | dict | list | None) -> dict | list | None:
+        if not answers:
+            return None
+
+        return json.loads(answers) if isinstance(answers, str) else answers
+
+    def __parse_selection(
+        self, target_id: str, selection: dict
+    ) -> RegistrationSelection:
+        return RegistrationSelection(
+            target_id,
+            ModuleHelper.parse_enum(selection.get("stav"), RegistrationSelectionStatus),
+            self.__parse_answers(selection.get("answers")),
+            ModuleHelper.parse_datetime(selection.get("parent_confirmed")),
+            ModuleHelper.parse_datetime(selection.get("reserved_till")),
+        )
+
+    def __parse_registration(self, data: dict) -> Registration:
+        action = data.get("actionData")
+        if not action:
+            raise MissingDataException("EduPage didn't return the registration.")
+
+        targets = action.get("targets")
+        if targets is None:
+            targets = []
+
+        # EduPage serialises empty objects as []
+        selections = data.get("selection")
+        if not isinstance(selections, dict):
+            selections = {}
+
         return Registration(
-            str(row["actionid"]),
-            row.get("name") or "",
-            row.get("note") or "",
-            _date(row.get("time_from"), self.timezone),
-            _date(row.get("time_to"), self.timezone),
-            _true(row.get("active")),
-            _true(data.get("votable")),
-            _true(data.get("parentConfirmed")),
-            targets,
-            selections,
-            self.__parse_allowed_participants(row),
+            str(action.get("actionid")),
+            action.get("name"),
+            action.get("note"),
+            ModuleHelper.parse_datetime(action.get("time_from")),
+            ModuleHelper.parse_datetime(action.get("time_to")),
+            ModuleHelper.parse_bool(action.get("active")),
+            ModuleHelper.parse_bool(data.get("votable")),
+            ModuleHelper.parse_bool(data.get("parentConfirmed")),
+            self.__parse_allowed_participants(action),
+            [self.__parse_target(target) for target in targets],
+            [
+                self.__parse_selection(target_id, selection)
+                for target_id, selection in selections.items()
+            ],
         )
 
     @ModuleHelper.logged_in
-    def get_registration_history(self):
-        data = self._view("/signin/?cmd=SigninHome", "signinHome", "history")
-        if not isinstance(data.get("history"), list):
-            raise MissingDataException("EduPage history missing")
+    def get_registrations(self) -> list[Registration]:
+        actions = self.__get_view_items("openableActions", "actions")
+        registration_ids = dict.fromkeys(str(action["actionid"]) for action in actions)
+
+        return [
+            self.get_registration(registration_id)
+            for registration_id in registration_ids
+        ]
+
+    @ModuleHelper.logged_in
+    def get_registration(self, registration_id: str) -> Registration:
+        params = {"cmd": "SigninActionPlayer", "actionid": registration_id}
+        page = self.__request(params).text
+
+        return self.__parse_registration(
+            ModuleHelper.parse_widget_data(page, "signinactionplayer")
+        )
+
+    @ModuleHelper.logged_in
+    def get_registration_history(self) -> list[RegistrationHistory]:
         return [
             RegistrationHistory(
-                str(r["actionid"]),
-                r.get("action_name") or "",
-                _date(r.get("timestamp"), self.timezone),
+                str(item.get("actionid")),
+                item.get("action_name"),
+                ModuleHelper.parse_datetime(item.get("timestamp")),
             )
-            for r in data["history"]
+            for item in self.__get_view_items("history", "history")
         ]

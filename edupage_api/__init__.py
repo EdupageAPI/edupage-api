@@ -380,36 +380,23 @@ class Edupage(EdupageModule):
         return Parent(self).get_subdomains()
 
     def get_registrations(self) -> list[Registration]:
-        """Get list of all registrations and surveys available to you.
-
-        The list can also contain registrations that are already closed, check `is_active`,
-        `can_vote`, `opens_at` and `closes_at`.
+        """Get list of all registrations and surveys available to you, including closed ones.
 
         Note: This makes a separate request for every registration.
 
         Returns:
             list[Registration]: List of `Registration`s.
-
-        Raises:
-            ExpiredSessionException: Your session has expired, log in again.
-            MissingDataException: Edupage returned an unexpected response.
-            RequestError: Edupage returned an error.
         """
         return Registrations(self).get_registrations()
 
     def get_registration(self, registration_id: str) -> Registration:
-        """Get a registration or survey, including its questions and your own selections.
+        """Get a registration or survey by its id.
 
         Args:
             registration_id (str): The `registration_id` of a `Registration` or `RegistrationHistory`.
 
         Returns:
             Registration: The registration with the specified id.
-
-        Raises:
-            ExpiredSessionException: Your session has expired, log in again.
-            MissingDataException: Edupage returned an unexpected response.
-            RequestError: Edupage returned an error.
         """
         return Registrations(self).get_registration(registration_id)
 
@@ -427,37 +414,24 @@ class Edupage(EdupageModule):
         return Registrations(self).get_registration_history()
 
     def get_consultations(self) -> ConsultationOverview:
-        """Get the teacher consultations you can see, together with your own reservations.
-
-        A reservation's consultation may be missing from the list of consultations.
+        """Get all teacher consultations and your reservations.
 
         Returns:
             ConsultationOverview: The consultations and your reservations.
-
-        Raises:
-            ExpiredSessionException: Your session has expired, log in again.
-            MissingDataException: Edupage returned an unexpected response.
-            RequestError: Edupage returned an error.
+                A reservation's consultation may not be included in the consultations.
         """
         return Consultations(self).get_consultations()
 
     def get_consultation_slots(
         self, consultation: Consultation | str
     ) -> list[ConsultationSlot]:
-        """Get the time slots of a consultation. This doesn't reserve anything.
-
-        A slot can only be booked if its `status` is `ConsultationSlotStatus.FREE` and it isn't closed (`is_closed`).
+        """Get the time slots of a consultation.
 
         Args:
             consultation (Consultation | str): The consultation or its `consultation_id`.
 
         Returns:
-            list[ConsultationSlot]: List of `ConsultationSlot`s. Their `status` is `None` if it's unknown.
-
-        Raises:
-            ExpiredSessionException: Your session has expired, log in again.
-            MissingDataException: Edupage returned an unexpected response.
-            RequestError: Edupage returned an error.
+            list[ConsultationSlot]: List of `ConsultationSlot`s.
         """
         return Consultations(self).get_consultation_slots(consultation)
 

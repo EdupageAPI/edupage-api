@@ -53,21 +53,14 @@ class ConsultationReservation:
     note: str | None = None
 
     def cancel(self, edupage: EdupageModule):
-        """Cancel this reservation.
-
-        Edupage cancels all of your reservations in a consultation at once, so this only works
-        if this reservation is your only one there.
+        """Cancel this reservation. It must be your only reservation in the consultation.
 
         Args:
             edupage (EdupageModule): `Edupage` object.
 
         Raises:
-            ReservationNotFoundException: This isn't your only reservation in the consultation. Nothing was cancelled.
-            ConsultationException: Edupage rejected the cancellation.
             UncertainReservationException: The reservation may or may not be cancelled, check Edupage before trying again.
-            ExpiredSessionException: Your session has expired, log in again. Nothing was cancelled.
-            MissingDataException: Edupage returned an unexpected page. Nothing was cancelled.
-            RequestError: Edupage returned an error. Nothing was cancelled.
+            ConsultationException: The reservation can't be cancelled.
         """
         Consultations(edupage).cancel_reservation(self)
 
@@ -90,7 +83,7 @@ class ConsultationSlot:
     is_closed: bool
 
     def book(self, edupage: EdupageModule) -> ConsultationReservation:
-        """Book this slot. The current state of the slot is checked first.
+        """Book this slot.
 
         Args:
             edupage (EdupageModule): `Edupage` object.
@@ -99,16 +92,15 @@ class ConsultationSlot:
             ConsultationReservation: The confirmed reservation.
 
         Raises:
-            AlreadyReservedException: You already have a reservation in this consultation.
-            ConsultationSlotNotFoundException: The slot doesn't exist anymore.
-            ConsultationSlotTakenException: The slot isn't free.
-            ConsultationClosedException: The slot is closed or in the past.
-            ConsultationException: Edupage rejected the booking.
             UncertainReservationException: The slot may or may not be booked, check Edupage before trying again.
-                If Edupage has already created the reservation, its id is in `visit_id`.
-            ExpiredSessionException: Your session has expired, log in again. Nothing was booked.
-            MissingDataException: Edupage returned an unexpected page. Nothing was booked.
-            RequestError: Edupage returned an error. Nothing was booked.
+            ConsultationException: The slot can't be booked.
+
+        Notes:
+            These subclasses of `ConsultationException` tell you why the slot can't be booked:
+            - `AlreadyReservedException`: You already have a reservation in this consultation.
+            - `ConsultationSlotNotFoundException`: The slot doesn't exist anymore.
+            - `ConsultationSlotTakenException`: The slot isn't free.
+            - `ConsultationClosedException`: The slot is closed or in the past.
         """
         return Consultations(edupage).book_slot(self)
 
@@ -254,7 +246,6 @@ class Consultations(Module):
             return None
 
     def __get_school_timezone(self) -> ZoneInfo:
-        # Edupage includes the timezone only in pages requested with GET
         request_url = f"https://{self.edupage.subdomain}.edupage.org/calendar/"
         response = self.edupage.session.get(
             request_url, params={"cmd": "KonzultacneHodinyScheduler"}

@@ -84,33 +84,31 @@ class CaptchaException(Exception):
     pass
 
 
-class ConsultationError(Exception):
-    """A consultation request could not be completed safely."""
-
-    code = "consultation_rejected"
+class ConsultationException(Exception):
+    pass
 
 
-class ConsultationSlotTaken(ConsultationError):
-    code = "slot_taken"
+class ConsultationSlotTakenException(ConsultationException):
+    pass
 
 
-class ConsultationClosed(ConsultationError):
-    code = "booking_closed"
+class ConsultationSlotNotFoundException(ConsultationException):
+    pass
 
 
-class ConsultationLimitReached(ConsultationError):
-    code = "booking_limit"
+class ConsultationClosedException(ConsultationException):
+    pass
 
 
-class ConsultationNotOwned(ConsultationError):
-    code = "booking_not_owned"
+class AlreadyReservedException(ConsultationException):
+    pass
 
 
-class ConsultationUncertain(ConsultationError):
-    """A write may have succeeded; inspect the account before retrying."""
-
-    code = "booking_uncertain"
+class ReservationNotFoundException(ConsultationException):
+    pass
 
 
-class ConsultationSlotNotFound(ConsultationError):
-    code = "slot_not_found"
+class UncertainReservationException(ConsultationException):
+    def __init__(self, message: str, visit_id: str | None = None):
+        super().__init__(message)
+        self.visit_id = visit_id

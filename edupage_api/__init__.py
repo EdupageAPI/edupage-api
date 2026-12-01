@@ -41,18 +41,6 @@ from edupage_api.timetables import Timetable, Timetables
 
 
 class Edupage(EdupageModule):
-    def book_consultation_slot(self, consultation_id, starts_at, *, dry_run=False, note=None,
-                               timezone_name="Europe/Prague"):
-        """Explicitly book and verify a confirmed consultation; dry_run only reads."""
-        from edupage_api.consultation_booking import ConsultationBooking
-        return ConsultationBooking(self, timezone_name).book_consultation_slot(
-            consultation_id, starts_at, dry_run=dry_run, note=note)
-
-    def cancel_consultation(self, visit_id, *, dry_run=False, timezone_name="Europe/Prague"):
-        """Cancel only an unambiguously owned visit; dry_run only reads."""
-        from edupage_api.consultation_booking import ConsultationBooking
-        return ConsultationBooking(self, timezone_name).cancel_consultation(visit_id, dry_run=dry_run)
-
     def __init__(self, request_timeout=5):
         """Initialize `Edupage` object.
 

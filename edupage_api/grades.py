@@ -179,7 +179,9 @@ class Grades(Module):
                 importance = None
             elif grade_type == "3":
                 # Percental grade (0 – 100 %)
-                max_points = float(details.get("p_vaha_body"))
+                # p_vaha_body is sometimes missing (#133)
+                max_points_raw = details.get("p_vaha_body")
+                max_points = None if max_points_raw is None else float(max_points_raw)
                 importance = float(details.get("p_vaha")) / 20
             elif details.get("p_vaha") is not None:
                 # Other grade types (e.g. "4" – symbolic grades like "Ú")

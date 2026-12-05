@@ -13,8 +13,8 @@ from edupage_api.timetables import Timetables
 class EduHomework:
     homework_id: str
     # "hw", "exam", "sexam", "etesthw|hw", ...
-    homework_type: str
-    name: str
+    homework_type: str | None
+    name: str | None
     details: str | None
     subject_name: str | None
     teacher_name: str | None
@@ -43,20 +43,26 @@ class Homework(Module):
         return ModuleHelper.parse_inline_json(html, ".homeworklist(")
 
     @staticmethod
+    def __empty_to_none(value: str | None) -> str | None:
+        return None if value == "" else value
+
+    @staticmethod
     def __parse_homework(data: dict) -> EduHomework:
+        groups = data.get("groupnames", [])
+
         return EduHomework(
             homework_id=data["homeworkid"],
             homework_type=data.get("typ"),
             name=data.get("name"),
-            details=data.get("details") or None,
-            subject_name=data.get("predmet_meno") or None,
-            teacher_name=data.get("ucitel_meno") or None,
-            course_name=data.get("kurz_meno") or None,
+            details=Homework.__empty_to_none(data.get("details")),
+            subject_name=Homework.__empty_to_none(data.get("predmet_meno")),
+            teacher_name=Homework.__empty_to_none(data.get("ucitel_meno")),
+            course_name=Homework.__empty_to_none(data.get("kurz_meno")),
             # dateto is sometimes "YYYY-MM-DD HH:MM:SS"
             date_from=date.fromisoformat(data["datefrom"][:10]),
             date_to=date.fromisoformat(data["dateto"][:10]),
             created=datetime.fromisoformat(data["datecreated"]),
-            groups=data.get("groupnames") or [],
+            groups=groups if isinstance(groups, list) else [],
             test_id=data.get("testid"),
         )
 
@@ -64,5 +70,15 @@ class Homework(Module):
     def get_homework(
         self, date_from: date | None = None, date_to: date | None = None
     ) -> list[EduHomework]:
-        data = self.__get_homework_data(date_from, date_to)
-        return [self.__parse_homework(hw) for hw in data.get("homeworks", [])]
+        homeworks = self.__get_homework_data(date_from, date_to).get("homeworks", [])
+        if not isinstance(homeworks, list):
+            return []
+
+        result = []
+        for homework in homeworks:
+            try:
+                result.append(Homework.__parse_homework(homework))
+            except (KeyError, TypeError, ValueError):
+                # One malformed item shouldn't hide the others
+                continue
+        return result

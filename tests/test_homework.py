@@ -91,6 +91,20 @@ class HomeworkTests(unittest.TestCase):
         self.assertEqual(etest.groups, [])
         self.assertEqual(etest.test_id, 26226)
 
+    def test_malformed_item_is_skipped(self):
+        self.respond(page({"homeworks": [{"name": "No id or dates"}, HOMEWORKS[1]]}))
+
+        (homework,) = self.api.get_homework()
+
+        self.assertEqual(homework.homework_id, "superid:11111")
+
+    def test_null_groups_become_empty_list(self):
+        self.respond(page({"homeworks": [{**HOMEWORKS[0], "groupnames": None}]}))
+
+        (homework,) = self.api.get_homework()
+
+        self.assertEqual(homework.groups, [])
+
     def sent_query(self):
         url = self.api.session.get.call_args.args[0]
         self.assertTrue(url.startswith("https://example.edupage.org/exam/?eqa="))

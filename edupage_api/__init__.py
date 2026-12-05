@@ -275,6 +275,9 @@ class Edupage(EdupageModule):
 
         Returns:
             list[EduHomework]: List of `EduHomework`s.
+
+        Raises:
+            MissingDataException: The page didn't contain the homework list.
         """
 
         return Homework(self).get_homework(date_from, date_to)

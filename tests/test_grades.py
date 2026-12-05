@@ -54,6 +54,12 @@ class GradeTypeTests(unittest.TestCase):
         self.assertEqual(grade.max_points, 100)
         self.assertEqual(grade.percent, 80)
 
+    def test_percental_grade_without_max_points(self):
+        grade = self.get_grade({"p_typ_udalosti": "3", "p_vaha": "20"}, data="80")
+        self.assertIsNone(grade.max_points)
+        self.assertIsNone(grade.percent)
+        self.assertEqual(grade.importance, 1)
+
     def test_symbolic_grade(self):
         grade = self.get_grade({"p_typ_udalosti": "4", "p_vaha": "20"}, data="Ú")
         self.assertEqual(grade.grade_n, "Ú")

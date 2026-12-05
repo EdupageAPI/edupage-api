@@ -1,3 +1,4 @@
+import json
 import urllib.parse
 from datetime import datetime
 from enum import Enum
@@ -78,6 +79,15 @@ class ModuleHelper:
 
             output += f"&{entry}" if i != 0 else entry
         return output
+
+    @staticmethod
+    def parse_inline_json(html: str, marker: str) -> dict:
+        """Parse the JSON object passed to `marker` in an inline script,
+        e.g. `$j("#x").homeworklist({...});`."""
+        if marker not in html:
+            raise MissingDataException(f"{marker!r} not found in page")
+        start = html.index("{", html.index(marker))
+        return json.JSONDecoder().raw_decode(html, start)[0]
 
     @staticmethod
     def strptime_or_none(date_string: str, format: str) -> datetime | None:

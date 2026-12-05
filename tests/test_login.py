@@ -42,6 +42,7 @@ class FakeEdupage(EdupageModule):
         self.data = None
         self.is_logged_in = False
         self.gsec_hash = None
+        self.school_settings = None
 
 
 class LoginRpcResponseParsingTests(unittest.TestCase):
@@ -63,6 +64,32 @@ class LoginRpcResponseParsingTests(unittest.TestCase):
 
     def test_parse_response_with_invalid_base64(self):
         self.assertIsNone(LoginSession.parse_rpc_response("eqz:!!!"))
+
+
+class LoginDataParsingTests(unittest.TestCase):
+    PAGE = (
+        '<script>var ASC=ASC||{};ASC.req_props={"lang":"sk",'
+        '"schoolyear_turnover":"09-01",\n"custom_turnover":[]};'
+        'ASC.gsechash="abc";</script>'
+        '<script>$j("#x").userhome({"dp": {"year": 2026}});</script>'
+    )
+
+    def test_school_settings_are_parsed(self):
+        edupage = FakeEdupage(FakeSession([], []))
+
+        LoginSession(edupage).parse_login_data(self.PAGE)
+
+        self.assertEqual(edupage.data, {"dp": {"year": 2026}})
+        self.assertEqual(edupage.school_settings["schoolyear_turnover"], "09-01")
+        self.assertEqual(edupage.school_settings["custom_turnover"], [])
+
+    def test_missing_school_settings_are_none(self):
+        edupage = FakeEdupage(FakeSession([], []))
+        page = self.PAGE.replace("ASC.req_props=", "")
+
+        LoginSession(edupage).parse_login_data(page)
+
+        self.assertIsNone(edupage.school_settings)
 
 
 class ModernTwoFactorLoginTests(unittest.TestCase):

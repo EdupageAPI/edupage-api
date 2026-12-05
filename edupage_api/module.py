@@ -21,6 +21,7 @@ class EdupageModule:
     data: dict
     is_logged_in: bool
     gsec_hash: str
+    school_settings: dict | None
     username: str
 
 

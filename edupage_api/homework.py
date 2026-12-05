@@ -131,8 +131,14 @@ class Homework(Module):
     ) -> list[EduHomework]:
         homeworks = self.__get_homework_data(date_from, date_to).get("homeworks", [])
 
-        return [
-            self.__parse_homework(homework)
-            for homework in homeworks
-            if homework.get("stav") != "d"
-        ]
+        result = []
+        for homework in homeworks:
+            if homework.get("stav") == "d":
+                continue
+
+            try:
+                result.append(self.__parse_homework(homework))
+            except (KeyError, TypeError, ValueError, AttributeError):
+                continue
+
+        return result

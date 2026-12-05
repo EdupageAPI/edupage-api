@@ -120,11 +120,17 @@ class HomeworkTests(unittest.TestCase):
         self.assertEqual(etest.groups, [])
         self.assertEqual(etest.test_id, 26226)
 
-    def test_malformed_item_raises(self):
-        self.respond(page({"homeworks": [{"name": "No id or dates"}, HOMEWORKS[1]]}))
+    def test_malformed_items_are_skipped(self):
+        malformed = [
+            {"name": "No id or dates"},
+            {**HOMEWORKS[0], "datefrom": None},
+            {**HOMEWORKS[0], "datecreated": "not a date"},
+        ]
+        self.respond(page({"homeworks": [*malformed, HOMEWORKS[1]]}))
 
-        with self.assertRaises(KeyError):
-            self.api.get_homework()
+        (homework,) = self.api.get_homework()
+
+        self.assertEqual(homework.homework_id, "superid:11111")
 
     def test_deleted_item_is_skipped(self):
         self.respond(page({"homeworks": [{**HOMEWORKS[0], "stav": "d"}, HOMEWORKS[1]]}))

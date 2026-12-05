@@ -10,6 +10,7 @@ from edupage_api.classes import Class, Classes
 from edupage_api.classrooms import Classroom, Classrooms
 from edupage_api.cloud import Cloud, EduCloudFile
 from edupage_api.custom_request import CustomRequest
+from edupage_api.lesson_plans import LessonPlans, LessonPlan, SubjectPlan
 from edupage_api.grades import EduGrade, EduTextGrade, Grades, Term
 from edupage_api.login import Login
 from edupage_api.login_session import LoginSession
@@ -262,6 +263,16 @@ class Edupage(EdupageModule):
         """
 
         return Grades(self).get_text_grades(year=year, term=term)
+
+    def get_lesson_plans(
+        self, child: EduAccount | int, date_from: date, date_to: date,
+    ) -> list[LessonPlan]:
+        """Read daily lesson content for a child and an inclusive date range."""
+        return LessonPlans(self).get_lesson_plans(child, date_from, date_to)
+
+    def get_subject_plans(self, child: EduAccount | int) -> list[SubjectPlan]:
+        """Read subject plans assigned to a child."""
+        return LessonPlans(self).get_subject_plans(child)
 
     def get_user_id(self) -> str:
         """Get your EduPage user ID.

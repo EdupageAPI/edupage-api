@@ -11,6 +11,7 @@ from edupage_api.classrooms import Classroom, Classrooms
 from edupage_api.cloud import Cloud, EduCloudFile
 from edupage_api.custom_request import CustomRequest
 from edupage_api.grades import EduGrade, EduTextGrade, Grades, Term
+from edupage_api.homework import EduHomework, Homework
 from edupage_api.login import Login
 from edupage_api.login_session import LoginSession
 from edupage_api.twofactor import TwoFactorLogin
@@ -262,6 +263,21 @@ class Edupage(EdupageModule):
         """
 
         return Grades(self).get_text_grades(year=year, term=term)
+
+    def get_homework(
+        self, date_from: date | None = None, date_to: date | None = None
+    ) -> list[EduHomework]:
+        """Get homework and announced exams (the "DÚ / písemky" page).
+
+        Args:
+            date_from (datetime.date, optional): Start of the range. Defaults to Sep 1 of the current school year.
+            date_to (datetime.date, optional): End of the range. Defaults to Aug 31 of the current school year.
+
+        Returns:
+            list[EduHomework]: List of `EduHomework`s.
+        """
+
+        return Homework(self).get_homework(date_from, date_to)
 
     def get_user_id(self) -> str:
         """Get your EduPage user ID.

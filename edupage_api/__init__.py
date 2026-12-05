@@ -10,6 +10,7 @@ from edupage_api.classes import Class, Classes
 from edupage_api.classrooms import Classroom, Classrooms
 from edupage_api.cloud import Cloud, EduCloudFile
 from edupage_api.custom_request import CustomRequest
+from edupage_api.excuse_notes import EduExcuseNote, ExcuseNotes
 from edupage_api.grades import EduGrade, EduTextGrade, Grades, Term
 from edupage_api.login import Login
 from edupage_api.login_session import LoginSession
@@ -262,6 +263,19 @@ class Edupage(EdupageModule):
         """
 
         return Grades(self).get_text_grades(year=year, term=term)
+
+    def get_excuse_notes(self) -> list[EduExcuseNote]:
+        """Get excuse notes (omluvenky) of the active account, as listed on the attendance page.
+
+        Returns:
+            list[EduExcuseNote]: List of `EduExcuseNote`s.
+
+        Raises:
+            MissingDataException: The attendance page didn't contain the data needed to load the notes.
+            RequestError: Edupage returned an unexpected response.
+        """
+
+        return ExcuseNotes(self).get_excuse_notes()
 
     def get_user_id(self) -> str:
         """Get your EduPage user ID.

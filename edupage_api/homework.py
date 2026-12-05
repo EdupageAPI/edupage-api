@@ -17,25 +17,22 @@ class HomeworkCategory(str, Enum):
     TEST = "test"
     LESSON = "present"
 
-
-# Homeworks.getHomeworkTypy in /exam/pics/js/utilsExam.js
-_CATEGORY_BY_TYPE_ID = {
-    "hw": HomeworkCategory.HOMEWORK,
-    "etesthw": HomeworkCategory.HOMEWORK,
-    "bexam": HomeworkCategory.EXAM,
-    "exam": HomeworkCategory.EXAM,
-    "sexam": HomeworkCategory.EXAM,
-    "oexam": HomeworkCategory.EXAM,
-    "rexam": HomeworkCategory.EXAM,
-    "testing": HomeworkCategory.EXAM,
-    "pexam": HomeworkCategory.PROJECT,
-    "projekt": HomeworkCategory.PROJECT,
-    "test": HomeworkCategory.TEST,
-    "etest": HomeworkCategory.TEST,
-    "etestprint": HomeworkCategory.TEST,
-    "etestlesson": HomeworkCategory.LESSON,
-    "lekcia": HomeworkCategory.LESSON,
-}
+    @classmethod
+    def from_type_id(cls, type_id: str) -> HomeworkCategory | None:
+        # Homeworks.getHomeworkTypy in /exam/pics/js/utilsExam.js
+        match type_id:
+            case "hw" | "etesthw":
+                return cls.HOMEWORK
+            case "bexam" | "exam" | "sexam" | "oexam" | "rexam" | "testing":
+                return cls.EXAM
+            case "pexam" | "projekt":
+                return cls.PROJECT
+            case "test" | "etest" | "etestprint":
+                return cls.TEST
+            case "etestlesson" | "lekcia":
+                return cls.LESSON
+            case _:
+                return None
 
 
 @dataclass
@@ -57,7 +54,9 @@ class HomeworkType:
         """The category of a built-in type, `None` for types a school defined."""
         kind, _, override = self.id.partition("|")
 
-        return _CATEGORY_BY_TYPE_ID.get(override) or _CATEGORY_BY_TYPE_ID.get(kind)
+        category = HomeworkCategory.from_type_id(override)
+
+        return category or HomeworkCategory.from_type_id(kind)
 
 
 @dataclass

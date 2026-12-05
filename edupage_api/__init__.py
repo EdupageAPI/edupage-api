@@ -187,6 +187,10 @@ class Edupage(EdupageModule):
 
         Returns:
             list[LessonAttendance]: One entry per recorded lesson or event, with the absence type and excuse note.
+
+        Raises:
+            MissingDataException: The attendance page didn't contain attendance data.
+            InsufficientPermissionsException: The page has no data for `user_id`. On a parent account, call `Edupage.switch_to_child` first.
         """
 
         return Attendance(self).get_lesson_attendance(user_id)

@@ -145,6 +145,19 @@ class AttendanceTests(unittest.TestCase):
         self.assertEqual(lesson.absence_type.id, "-9")
         self.assertIsNone(lesson.absence_type.name)
 
+    def test_malformed_lesson_record_is_skipped(self):
+        api = self.attendance({"students": {"42": {
+            "2026-10-05": {
+                "1": {"presence": "A", "studentabsent_typeid": "", "endtime": "not a time"},
+                "2": {"presence": "L", "studentabsent_typeid": "", "subjectid": "-1"},
+            },
+            "2026-10-06": "unexpected",
+        }}})
+
+        (lesson,) = api.get_lesson_attendance("Student42")
+
+        self.assertEqual(lesson.period, "2")
+
     def test_lesson_attendance_for_unknown_student(self):
         api = self.attendance({"students": {"99": {}}})
         with self.assertRaises(InsufficientPermissionsException):

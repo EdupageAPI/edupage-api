@@ -65,15 +65,15 @@ class LessonAttendance:
     # "3" for a single period, "1-8" for an event spanning several periods
     period: str
     # raw EduPage code, e.g. "A" or "L"
-    presence: Optional[str]
-    absence_type: Optional[AbsenceType]
-    subject_id: Optional[str]
+    presence: str | None
+    absence_type: AbsenceType | None
+    subject_id: str | None
     # set instead of subject_id when the record is an event (school trip, ...)
-    event_name: Optional[str]
+    event_name: str | None
     teacher_ids: list[str]
-    note: Optional[str]
-    excuse_note: Optional[str]
-    end_time: Optional[time]
+    note: str | None
+    excuse_note: str | None
+    end_time: time | None
 
 
 class Attendance(Module):
@@ -341,6 +341,50 @@ class Attendance(Module):
             distant_lessons_count=stats.get("distant"),
         )
 
+    @staticmethod
+    def __empty_to_none(value):
+        return None if value == "" else value
+
+    @staticmethod
+    def __parse_lesson(
+        lesson_date: date, period: str, record: dict, absence_types: dict
+    ) -> LessonAttendance:
+        type_id = Attendance.__empty_to_none(record.get("studentabsent_typeid"))
+        absence_type = None
+        if type_id is not None:
+            type_data = absence_types.get(str(type_id), {})
+            if not isinstance(type_data, dict):
+                type_data = {}
+            absence_type = AbsenceType(
+                id=str(type_id),
+                name=type_data.get("name"),
+                short=type_data.get("short"),
+                color=type_data.get("color"),
+            )
+
+        # subjectid holds the event name instead of an id for events (school trips, ...)
+        subject = Attendance.__empty_to_none(record.get("subjectid"))
+        is_subject_id = subject is not None and str(subject).lstrip("-").isdigit()
+
+        teacher_ids = record.get("teacherids", [])
+        if not isinstance(teacher_ids, list):
+            teacher_ids = []
+
+        end_time = Attendance.__empty_to_none(record.get("endtime"))
+
+        return LessonAttendance(
+            date=lesson_date,
+            period=period,
+            presence=record.get("presence"),
+            absence_type=absence_type,
+            subject_id=str(subject) if is_subject_id else None,
+            event_name=subject if subject is not None and not is_subject_id else None,
+            teacher_ids=[str(t) for t in teacher_ids],
+            note=Attendance.__empty_to_none(record.get("note")),
+            excuse_note=Attendance.__empty_to_none(record.get("sanote")),
+            end_time=None if end_time is None else time.fromisoformat(end_time),
+        )
+
     @ModuleHelper.logged_in
     def get_lesson_attendance(self, user_id: str) -> list[LessonAttendance]:
         user_id_number = Attendance.__get_user_id_number(
@@ -356,42 +400,22 @@ class Attendance(Module):
 
         lessons = []
         for raw_date, day in days.items():
-            parsed_date = datetime.strptime(raw_date, "%Y-%m-%d").date()
+            # A day without records is an empty array instead of an object
+            if not isinstance(day, dict):
+                continue
 
-            for period, record in Attendance.__normalize_to_dict(day).items():
+            for period, record in day.items():
                 # Skips arrival/departure times and standalone excuse notes
                 if not isinstance(record, dict) or "presence" not in record:
                     continue
 
-                type_id = record.get("studentabsent_typeid")
-                absence_type = None
-                if type_id:
-                    type_data = absence_types.get(str(type_id), {})
-                    absence_type = AbsenceType(
-                        id=str(type_id),
-                        name=type_data.get("name"),
-                        short=type_data.get("short"),
-                        color=type_data.get("color"),
+                try:
+                    lesson_date = date.fromisoformat(raw_date)
+                    lessons.append(
+                        Attendance.__parse_lesson(lesson_date, period, record, absence_types)
                     )
-
-                subject = record.get("subjectid")
-                is_subject_id = subject is not None and re.fullmatch(r"-?\d+", str(subject))
-
-                end_time = record.get("endtime")
-
-                lessons.append(
-                    LessonAttendance(
-                        date=parsed_date,
-                        period=period,
-                        presence=record.get("presence"),
-                        absence_type=absence_type,
-                        subject_id=str(subject) if is_subject_id else None,
-                        event_name=subject if subject and not is_subject_id else None,
-                        teacher_ids=[str(t) for t in record.get("teacherids") or []],
-                        note=record.get("note") or None,
-                        excuse_note=record.get("sanote") or None,
-                        end_time=time.fromisoformat(end_time) if end_time else None,
-                    )
-                )
+                except (TypeError, ValueError):
+                    # One malformed record shouldn't hide the others
+                    continue
 
         return lessons

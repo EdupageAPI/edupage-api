@@ -177,6 +177,24 @@ class Attendance(Module):
     def __get_user_id_number(user_id: str):
         return user_id.replace("Student", "").replace("Ucitel", "").replace("Rodic", "")
 
+    def __get_user_ids(self, user_id: str | None) -> tuple[str, str]:
+        own_id = self.edupage.get_user_id()  # pyright: ignore[reportAttributeAccessIssue]
+        selected_child_id = self.edupage._selected_child_id
+
+        if user_id is not None:
+            target_id = Attendance.__get_user_id_number(user_id)
+        elif selected_child_id is not None:
+            target_id = str(selected_child_id)
+        elif "Rodic" in own_id:
+            raise MissingDataException(
+                "A parent account has no attendance of its own, "
+                "select a child with switch_to_child() first."
+            )
+        else:
+            target_id = Attendance.__get_user_id_number(own_id)
+
+        return Attendance.__get_user_id_number(own_id), target_id
+
     @staticmethod
     def __normalize_to_dict(value):
         if value == []:
@@ -209,19 +227,16 @@ class Attendance(Module):
                 return {}
 
         raise InsufficientPermissionsException(
-            "The requested user's data is not available in the response. "
-            "This endpoint always returns data for whichever account is "
-            "currently active in the session - if you are on a parent "
-            "account, call `Edupage.switch_to_child` first."
+            "The requested user's attendance is not available to this account. "
+            "On a parent account, select the child with switch_to_child() and "
+            "leave out user_id."
         )
 
     @ModuleHelper.logged_in
-    def get_days_with_available_attendance(self, user_id: str) -> list[date]:
-        user_id_number = Attendance.__get_user_id_number(
-            self.edupage.get_user_id()  # pyright: ignore[reportAttributeAccessIssue]
-        )
-
-        target_user_id_number = Attendance.__get_user_id_number(user_id)
+    def get_days_with_available_attendance(
+        self, user_id: str | None = None
+    ) -> list[date]:
+        user_id_number, target_user_id_number = self.__get_user_ids(user_id)
         attendance_data = self.__get_attendance_data(user_id_number)
 
         stats = self.__get_user_data(
@@ -238,12 +253,8 @@ class Attendance(Module):
         return datetime.combine(day, time.fromisoformat(value))
 
     @ModuleHelper.logged_in
-    def get_arrivals(self, user_id: str) -> dict[str, Arrival]:
-        user_id_number = Attendance.__get_user_id_number(
-            self.edupage.get_user_id()  # pyright: ignore[reportAttributeAccessIssue]
-        )
-
-        target_user_id_number = Attendance.__get_user_id_number(user_id)
+    def get_arrivals(self, user_id: str | None = None) -> dict[str, Arrival]:
+        user_id_number, target_user_id_number = self.__get_user_ids(user_id)
 
         attendance_data = self.__get_attendance_data(user_id_number)
         detailed_stats = self.__get_user_data(
@@ -275,13 +286,9 @@ class Attendance(Module):
 
     @ModuleHelper.logged_in
     def get_attendance_statistics(
-        self, user_id: str, date: date
+        self, date: date, user_id: str | None = None
     ) -> AttendanceStatistic:
-        user_id_number = Attendance.__get_user_id_number(
-            self.edupage.get_user_id()  # pyright: ignore[reportAttributeAccessIssue]
-        )
-
-        target_user_id_number = Attendance.__get_user_id_number(user_id)
+        user_id_number, target_user_id_number = self.__get_user_ids(user_id)
 
         attendance_data = self.__get_attendance_data(user_id_number)
 
@@ -458,11 +465,10 @@ class Attendance(Module):
         )
 
     @ModuleHelper.logged_in
-    def get_lesson_attendance(self, user_id: str) -> list[LessonAttendance]:
-        user_id_number = Attendance.__get_user_id_number(
-            self.edupage.get_user_id()  # pyright: ignore[reportAttributeAccessIssue]
-        )
-        target_user_id_number = Attendance.__get_user_id_number(user_id)
+    def get_lesson_attendance(
+        self, user_id: str | None = None
+    ) -> list[LessonAttendance]:
+        user_id_number, target_user_id_number = self.__get_user_ids(user_id)
 
         response_html = self.__get_attendance_html(user_id_number)
         attendance_data = Attendance.__parse_attendance_data(response_html)

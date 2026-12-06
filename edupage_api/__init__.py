@@ -165,46 +165,56 @@ class Edupage(EdupageModule):
         return Subjects(self).get_subjects()
 
     def get_attendance_statistics(
-        self, user_id: str, date: date
+        self, date: date, user_id: str | None = None
     ) -> AttendanceStatistic:
         """Get a count of excused/unexcused/absent/late (and more) lessons.
 
-        Note: To get your own attendance, pass `edupage.get_user_id()` as `user_id`
-
         Args:
-            user_id (str): This user's attendance data will be in the result.
             date (datetime.date): Date from which you want attendance statistics.
+            user_id (str | None, optional): Whose attendance to get, e.g. `"Student123"`.
+                Defaults to the logged-in student, or on a parent account to the child
+                selected with `Edupage.switch_to_child`.
 
         Returns:
             AttendanceStatistic: The fetched statistics
 
         Raises:
             MissingDataException: The requested date has no available statistics.
+            MissingDataException: A parent account didn't select a child and passed no `user_id`.
+            InsufficientPermissionsException: This account can't see the attendance of `user_id`.
         """
 
-        return Attendance(self).get_attendance_statistics(user_id, date)
+        return Attendance(self).get_attendance_statistics(date, user_id)
 
-    def get_days_with_available_attendance(self, user_id: str) -> list[date]:
+    def get_days_with_available_attendance(
+        self, user_id: str | None = None
+    ) -> list[date]:
         """Get all dates where attendance data is available.
 
-        Note: To get your data for your own attendance, pass `edupage.get_user_id()` as `user_id`
-
         Args:
-            user_id (str): This user's available attendance dates will be in the result.
+            user_id (str | None, optional): Whose attendance to get, e.g. `"Student123"`.
+                Defaults to the logged-in student, or on a parent account to the child
+                selected with `Edupage.switch_to_child`.
 
         Returns:
             list[datetime.date]: A list of all dates where attendance data is available.
+
+        Raises:
+            MissingDataException: A parent account didn't select a child and passed no `user_id`.
+            InsufficientPermissionsException: This account can't see the attendance of `user_id`.
         """
 
         return Attendance(self).get_days_with_available_attendance(user_id)
 
-    def get_lesson_attendance(self, user_id: str) -> list[LessonAttendance]:
+    def get_lesson_attendance(
+        self, user_id: str | None = None
+    ) -> list[LessonAttendance]:
         """Get every lesson with an attendance record (absence, late arrival, leaving early, ...).
 
-        Note: To get your own attendance, pass `edupage.get_user_id()` as `user_id`
-
         Args:
-            user_id (str): This user's attendance data will be in the result.
+            user_id (str | None, optional): Whose attendance to get, e.g. `"Student123"`.
+                Defaults to the logged-in student, or on a parent account to the child
+                selected with `Edupage.switch_to_child`.
 
         Returns:
             list[LessonAttendance]: One entry per recorded lesson, with the absence type and excuse note.
@@ -212,24 +222,31 @@ class Edupage(EdupageModule):
 
         Raises:
             MissingDataException: The attendance page didn't contain attendance data.
-            InsufficientPermissionsException: The page has no data for `user_id`. On a parent account, call `Edupage.switch_to_child` first.
+            MissingDataException: A parent account didn't select a child and passed no `user_id`.
+            InsufficientPermissionsException: This account can't see the attendance of `user_id`.
         """
 
         return Attendance(self).get_lesson_attendance(user_id)
 
-    def get_arrivals(self, user_id: str) -> dict[str, Arrival]:
-        """Get arrival and departure times for all days returned by `Edupage.get_days_with_available_attendance`.
+    def get_arrivals(self, user_id: str | None = None) -> dict[str, Arrival]:
+        """Get arrival and departure times from the attendance page.
 
-        Note: To get your own arrivals, pass `edupage.get_user_id()` as `user_id`
-        Note: Only returns data when available. There may not be an entry for each day returned by `Edupage.get_days_with_available_attendance`.
+        Note: The attendance page only lists them on some days, e.g. days with an absence,
+        so most days have no entry. Recent arrivals are also in the timeline,
+        as `EventType.ARRIVAL_TO_SCHOOL` events.
 
         Args:
-            user_id (str): This user's arrivals dates will be in the result.
+            user_id (str | None, optional): Whose attendance to get, e.g. `"Student123"`.
+                Defaults to the logged-in student, or on a parent account to the child
+                selected with `Edupage.switch_to_child`.
 
         Returns:
-            dict[str, Arrival]: The keys of the dict are dates of the arrival in "YYYY-mm-dd" format (%Y-%m-%d). Contains all available arrival and departure data.
+            dict[str, Arrival]: The keys of the dict are dates of the arrival in "YYYY-mm-dd" format (%Y-%m-%d).
+                You don't have to rely on the keys of the dictionary, there is also a `Arrival.date` property.
 
-        Note: You don't have to rely on the keys of the dictionary, there is also a `Arrival.date` property.
+        Raises:
+            MissingDataException: A parent account didn't select a child and passed no `user_id`.
+            InsufficientPermissionsException: This account can't see the attendance of `user_id`.
         """
 
         return Attendance(self).get_arrivals(user_id)

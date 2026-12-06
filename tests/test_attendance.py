@@ -27,6 +27,7 @@ class AttendanceTests(unittest.TestCase):
         api = SimpleNamespace(
             is_logged_in=True, subdomain="school", session=self.session,
             get_user_id=lambda: "Rodic-7", data={"dbi": dbi or {}},
+            _selected_child_id=None,
         )
         return Attendance(api)
 
@@ -43,7 +44,7 @@ class AttendanceTests(unittest.TestCase):
         self.assertEqual(api.get_arrivals("Student42"), {})
         self.assertEqual(api.get_days_with_available_attendance("Student42"), [])
         with self.assertRaises(MissingDataException):
-            api.get_attendance_statistics("Student42", date(2026, 9, 25))
+            api.get_attendance_statistics(date(2026, 9, 25), "Student42")
 
     def test_empty_statistics_variants_for_known_child(self):
         for stats in ([], {}, {"42": []}, {"42": {}}):
@@ -51,7 +52,7 @@ class AttendanceTests(unittest.TestCase):
                 api = self.attendance({"students": {"42": {}}, "dateStats": stats})
                 self.assertEqual(api.get_days_with_available_attendance("42"), [])
                 with self.assertRaises(MissingDataException):
-                    api.get_attendance_statistics("42", date(2026, 9, 25))
+                    api.get_attendance_statistics(date(2026, 9, 25), "42")
 
     def test_unknown_child_is_not_reported_as_empty(self):
         for students in ([], {}, {"99": []}):
@@ -60,7 +61,7 @@ class AttendanceTests(unittest.TestCase):
                 for method, args in (
                     (api.get_arrivals, ("Student42",)),
                     (api.get_days_with_available_attendance, ("Student42",)),
-                    (api.get_attendance_statistics, ("Student42", date(2026, 9, 25))),
+                    (api.get_attendance_statistics, (date(2026, 9, 25), "Student42")),
                 ):
                     with self.assertRaises(InsufficientPermissionsException):
                         method(*args)
@@ -80,11 +81,11 @@ class AttendanceTests(unittest.TestCase):
             api.get_days_with_available_attendance("Student-42"),
             [date(2026, 9, 25)],
         )
-        stats = api.get_attendance_statistics("Student-42", date(2026, 9, 25))
+        stats = api.get_attendance_statistics(date(2026, 9, 25), "Student-42")
         self.assertEqual(stats.total_lessons_absent.count, 2)
         self.assertEqual(stats.total_lessons_absent.unexcused, 0)
         with self.assertRaises(MissingDataException):
-            api.get_attendance_statistics("Student-42", date(2026, 9, 24))
+            api.get_attendance_statistics(date(2026, 9, 24), "Student-42")
 
     def test_school_without_date_stats(self):
         api = self.attendance({"students": {"42": {
@@ -93,7 +94,7 @@ class AttendanceTests(unittest.TestCase):
 
         self.assertEqual(api.get_days_with_available_attendance("Student42"), [])
         with self.assertRaises(MissingDataException):
-            api.get_attendance_statistics("Student42", date(2026, 10, 5))
+            api.get_attendance_statistics(date(2026, 10, 5), "Student42")
 
     def test_malformed_arrival_is_skipped(self):
         api = self.attendance({"students": {"42": {
@@ -107,6 +108,21 @@ class AttendanceTests(unittest.TestCase):
         self.assertEqual(list(arrivals), ["2026-10-06"])
         self.assertEqual(arrivals["2026-10-06"].arrival, datetime(2026, 10, 6, 7, 50))
         self.assertIsNone(arrivals["2026-10-06"].departure)
+
+    def test_default_user_id(self):
+        api = self.attendance({"students": {"42": {"2026-10-05": {
+            "1": {"presence": "A", "studentabsent_typeid": ""},
+        }}}})
+
+        with self.assertRaises(MissingDataException):
+            api.get_lesson_attendance()
+
+        api.edupage._selected_child_id = 42
+        self.assertEqual(len(api.get_lesson_attendance()), 1)
+
+        api.edupage._selected_child_id = None
+        api.edupage.get_user_id = lambda: "Student42"
+        self.assertEqual(len(api.get_lesson_attendance()), 1)
 
     TTDB = {
         "periods": [

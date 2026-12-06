@@ -364,6 +364,9 @@ class Edupage(EdupageModule):
     ) -> list[EduHomework]:
         """Get homework and announced exams (the "DÚ / písemky" page).
 
+        On a parent account, the list is for the selected child only (see `get_selected_child()`).
+        Use `switch_to_child()` to get another child's homework.
+
         Args:
             date_from (datetime.date, optional): Start of the range. Defaults to the first day of the current school year.
             date_to (datetime.date, optional): End of the range. Defaults to the last day of the current school year.

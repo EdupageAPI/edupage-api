@@ -8,7 +8,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "edupage_api"
 dynamic = ["version"]
-description = "A Python library for accesing your Edupage account"
+description = "Use your Edupage account from Python: timetables, grades, homework, attendance, lunches and more"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "GPL-3.0-or-later"

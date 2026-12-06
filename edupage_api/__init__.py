@@ -81,7 +81,7 @@ class Edupage(EdupageModule):
             subdomain (str): Subdomain of your school (https://{subdomain}.edupage.org).
 
         Returns:
-            Optional[TwoFactorLogin]: Returns `None` if no second factor was needed to login,
+            TwoFactorLogin | None: Returns `None` if no second factor was needed to login,
             or the `TwoFactorLogin` object that is used to complete 2fa.
         """
 
@@ -95,7 +95,7 @@ class Edupage(EdupageModule):
             password (str): Your password.
 
         Returns:
-            Optional[TwoFactorLogin]: Returns `None` if no second factor was needed to login,
+            TwoFactorLogin | None: Returns `None` if no second factor was needed to login,
             or the `TwoFactorLogin` object that is used to complete 2fa.
         """
 
@@ -114,7 +114,7 @@ class Edupage(EdupageModule):
         """Get list of all students in your class.
 
         Returns:
-            Optional[list[EduStudent]]: List of `EduStudent`s.
+            list[EduStudent] | None: List of `EduStudent`s.
         """
 
         return People(self).get_students()
@@ -123,7 +123,7 @@ class Edupage(EdupageModule):
         """Get list of all students in your school.
 
         Returns:
-            Optional[list[EduStudentSkeleton]]: List of `EduStudentSkeleton`s.
+            list[EduStudentSkeleton] | None: List of `EduStudentSkeleton`s.
         """
 
         return People(self).get_all_students()
@@ -132,7 +132,7 @@ class Edupage(EdupageModule):
         """Get list of all teachers in your school.
 
         Returns:
-            Optional[list[EduTeacher]]: List of `EduTeacher`s.
+            list[EduTeacher] | None: List of `EduTeacher`s.
         """
 
         return People(self).get_teachers()
@@ -141,7 +141,7 @@ class Edupage(EdupageModule):
         """Get list of all classrooms in your school.
 
         Returns:
-            Optional[list[Classroom]]: List of `Classroom`s.
+            list[Classroom] | None: List of `Classroom`s.
         """
 
         return Classrooms(self).get_classrooms()
@@ -150,7 +150,7 @@ class Edupage(EdupageModule):
         """Get list of all classes in your school.
 
         Returns:
-            Optional[list[Class]]: List of `Class`es.
+            list[Class] | None: List of `Class`es.
         """
 
         return Classes(self).get_classes()
@@ -159,7 +159,7 @@ class Edupage(EdupageModule):
         """Get list of all subjects in your school.
 
         Returns:
-            Optional[list[Subject]]: List of `Subject`s.
+            list[Subject] | None: List of `Subject`s.
         """
 
         return Subjects(self).get_subjects()
@@ -231,9 +231,10 @@ class Edupage(EdupageModule):
     def get_arrivals(self, user_id: str | None = None) -> dict[str, Arrival]:
         """Get arrival and departure times from the attendance page.
 
-        Note: The attendance page only lists them on some days, e.g. days with an absence,
-        so most days have no entry. Recent arrivals are also in the timeline,
-        as `EventType.ARRIVAL_TO_SCHOOL` events.
+        Note:
+            The attendance page only lists them on some days, e.g. days with an absence,
+            so most days have no entry. Recent arrivals are also in the timeline,
+            as `EventType.ARRIVAL_TO_SCHOOL` events.
 
         Args:
             user_id (str | None, optional): Whose attendance to get, e.g. `"Student123"`.
@@ -255,7 +256,7 @@ class Edupage(EdupageModule):
         """Send message.
 
         Args:
-            recipients (Optional[list[EduAccount]]): Recipients of your message (list of `EduAccount`s).
+            recipients (list[EduAccount] | EduAccount): The recipient of your message, or a list of recipients.
             body (str): Body of your message.
 
         Returns:
@@ -271,7 +272,7 @@ class Edupage(EdupageModule):
             date (datetime.date): The date for which you want to get timetable
 
         Returns:
-            Optional[Timetable]: `Timetable` object for the specified date, if available; otherwise, `None`.
+            Timetable | None: `Timetable` object for the specified date, if available; otherwise, `None`.
         """
 
         return Timetables(self).get_my_timetable(date)
@@ -283,7 +284,7 @@ class Edupage(EdupageModule):
             date (datetime.date): Date from which you want to get lunches.
 
         Returns:
-            Optional[Lunch]: Lunch object for entered date.
+            Meals | None: The meals for `date`.
         """
 
         return Lunches(self).get_meals(date)
@@ -448,11 +449,11 @@ class Edupage(EdupageModule):
         """Get timetable of a teacher, student, class, or classroom for a specific date.
 
         Args:
-            target (Union[EduTeacher, EduStudent, Class, Classroom]): The target entity whose timetable you want.
+            target (EduTeacher | EduStudent | Class | Classroom): The target entity whose timetable you want.
             date (datetime.date): The date for which you want the timetable.
 
         Returns:
-            Optional[Timetable]: `Timetable` object for the specified date, if available; otherwise, `None`.
+            Timetable | None: `Timetable` object for the specified date, if available; otherwise, `None`.
         """
 
         return Timetables(self).get_timetable(target, date)
@@ -508,8 +509,9 @@ class Edupage(EdupageModule):
             InvalidChildException: Edupage refused to switch to the child.
             InvalidSchoolException: Edupage refused to switch to the child's school.
 
-        Note: When you switch to a child account, all other methods will return data as if you were logged in as `child`.
-        Switching schools gives the session a new session id.
+        Note:
+            When you switch to a child account, all other methods will return data as if you were logged in as `child`.
+            Switching schools gives the session a new session id.
         """
         Parent(self).switch_to_child(child)
 

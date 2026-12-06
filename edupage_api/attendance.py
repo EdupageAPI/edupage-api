@@ -1,11 +1,16 @@
+from __future__ import annotations
+
 import json
 import re
 
 from dataclasses import dataclass
 from datetime import date, datetime, time
+from enum import Enum
 from typing import Optional
 
 from edupage_api.module import Module, ModuleHelper
+from edupage_api.people import EduTeacher, People
+from edupage_api.subjects import Subject, Subjects
 from edupage_api.exceptions import (
     InvalidAttendanceDataException,
     MissingDataException,
@@ -51,29 +56,64 @@ class Arrival:
     departure: Optional[datetime]
 
 
+class Presence(str, Enum):
+    PRESENT = "P"
+    ABSENT = "A"
+    LATE = "L"
+    LEFT_EARLY = "E"
+    NOT_ENTERED = ""
+
+    @classmethod
+    def from_code(cls, code: str) -> Presence | None:
+        try:
+            return cls(code)
+        except ValueError:
+            return None
+
+
+class AbsenceCategory(str, Enum):
+    EXCUSED_LESSON = "o"
+    UNEXCUSED_LESSON = "n"
+    # Every other type, e.g. excused and unexcused late arrivals or representing
+    # the school. Its name tells what it means.
+    OTHER = "i"
+
+    @classmethod
+    def from_code(cls, code: str) -> AbsenceCategory | None:
+        try:
+            return cls(code)
+        except ValueError:
+            return None
+
+
 @dataclass
 class AbsenceType:
     id: str
+
     name: str | None
     short: str | None
+
     color: str | None
+    category: AbsenceCategory | None
 
 
 @dataclass
 class LessonAttendance:
     date: date
-    # "3" for a single period, "1-8" for an event spanning several periods
-    period: str
-    # raw EduPage code, e.g. "A" or "L"
-    presence: str | None
+
+    period: int | None
+    start_time: time | None
+    end_time: time | None
+    is_whole_day: bool
+
+    presence: Presence | None
     absence_type: AbsenceType | None
-    subject_id: str | None
-    # set instead of subject_id when the record is an event (school trip, ...)
-    event_name: str | None
-    teacher_ids: list[str]
+
+    subject: Subject | None
+    teachers: list[EduTeacher]
+
     note: str | None
     excuse_note: str | None
-    end_time: time | None
 
 
 class Attendance(Module):
@@ -92,18 +132,25 @@ class Attendance(Module):
         return Attendance.__parse_attendance_data(self.__get_attendance_html(user_id))
 
     @staticmethod
-    def __parse_absence_types(response_html: str) -> dict:
-        # The absence type codebook is in the page's `ttdb.fill({...})` call
-        marker = "ttdb.fill("
+    def __parse_object_after(response_html: str, marker: str) -> dict:
         if marker not in response_html:
             return {}
+
         start = response_html.index("{", response_html.index(marker))
         try:
             data = json.JSONDecoder().raw_decode(response_html, start)[0]
         except ValueError:
             return {}
-        types = data.get("studentabsent_types")
-        return types if isinstance(types, dict) else {}
+
+        return data if isinstance(data, dict) else {}
+
+    @staticmethod
+    def __to_dict(value) -> dict:
+        # PHP sends arrays with the keys 0, 1, ..., n as JSON lists
+        if isinstance(value, list):
+            return {str(i): item for i, item in enumerate(value)}
+
+        return value if isinstance(value, dict) else {}
 
     @staticmethod
     def __parse_attendance_data(response_html: str):
@@ -129,11 +176,7 @@ class Attendance(Module):
 
     @staticmethod
     def __get_user_id_number(user_id: str):
-        return (
-            user_id.replace("Student", "")
-            .replace("Ucitel", "")
-            .replace("Rodic", "")
-        )
+        return user_id.replace("Student", "").replace("Ucitel", "").replace("Rodic", "")
 
     @staticmethod
     def __normalize_to_dict(value):
@@ -156,9 +199,7 @@ class Attendance(Module):
         # instead of raising, which is reserved for students missing from the
         # response entirely.
         if section == "dateStats":
-            students = Attendance.__normalize_to_dict(
-                attendance_data.get("students")
-            )
+            students = Attendance.__normalize_to_dict(attendance_data.get("students"))
             if target_id in students:
                 student_records = students[target_id]
                 if student_records != [] and not isinstance(student_records, dict):
@@ -175,9 +216,7 @@ class Attendance(Module):
         )
 
     def get_days_with_available_attendance(self, user_id: str) -> list[date]:
-        user_id_number = Attendance.__get_user_id_number(
-            self.edupage.get_user_id()
-        )
+        user_id_number = Attendance.__get_user_id_number(self.edupage.get_user_id())
 
         target_user_id_number = Attendance.__get_user_id_number(user_id)
         attendance_data = self.__get_attendance_data(user_id_number)
@@ -186,10 +225,7 @@ class Attendance(Module):
             attendance_data, "dateStats", target_user_id_number
         )
 
-        return [
-            datetime.strptime(d, "%Y-%m-%d").date()
-            for d in stats.keys()
-        ]
+        return [datetime.strptime(d, "%Y-%m-%d").date() for d in stats.keys()]
 
     @ModuleHelper.logged_in
     def get_arrivals(self, user_id: str) -> dict[str, Arrival]:
@@ -346,43 +382,77 @@ class Attendance(Module):
         return None if value == "" else value
 
     @staticmethod
+    def __parse_time(value) -> time | None:
+        try:
+            return time.fromisoformat(value)
+        except (TypeError, ValueError):
+            return None
+
+    @staticmethod
+    def __parse_absence_type(type_id: str, absence_types: dict) -> AbsenceType:
+        type_data = absence_types.get(type_id, {})
+        if not isinstance(type_data, dict):
+            type_data = {}
+
+        return AbsenceType(
+            id=type_id,
+            name=type_data.get("name"),
+            short=type_data.get("short"),
+            color=type_data.get("color"),
+            category=AbsenceCategory.from_code(type_data.get("et")),
+        )
+
     def __parse_lesson(
-        lesson_date: date, period: str, record: dict, absence_types: dict
+        self, lesson_date: date, key: str, record: dict, ttdb: dict, options: dict
     ) -> LessonAttendance:
+        period = None
+        start_time = None
+        end_time = None
+
+        # The key is a period id, a start time ("08-30"), a part of the day ("h1")
+        # or "ad" for the whole day, see createStudentRowCells in dochadzka.js
+        if key[2:3] == "-":
+            start_time = time.fromisoformat(key.replace("-", ":"))
+            end_time = Attendance.__parse_time(record.get("endtime"))
+        elif key.startswith("h"):
+            daypart = Attendance.__to_dict(ttdb.get("dayparts")).get(key, {})
+            start_time = Attendance.__parse_time(daypart.get("starttime"))
+            end_time = Attendance.__parse_time(daypart.get("endtime"))
+        elif key != "ad":
+            period = int(key) if key.isdigit() else None
+            period_data = Attendance.__to_dict(ttdb.get("periods")).get(key, {})
+            start_time = Attendance.__parse_time(period_data.get("starttime"))
+            end_time = Attendance.__parse_time(period_data.get("endtime"))
+
         type_id = Attendance.__empty_to_none(record.get("studentabsent_typeid"))
         absence_type = None
         if type_id is not None:
-            type_data = absence_types.get(str(type_id), {})
-            if not isinstance(type_data, dict):
-                type_data = {}
-            absence_type = AbsenceType(
-                id=str(type_id),
-                name=type_data.get("name"),
-                short=type_data.get("short"),
-                color=type_data.get("color"),
-            )
-
-        # subjectid holds the event name instead of an id for events (school trips, ...)
-        subject = Attendance.__empty_to_none(record.get("subjectid"))
-        is_subject_id = subject is not None and str(subject).lstrip("-").isdigit()
+            # The widget's types also have `et`, which ttdb's types don't
+            absence_types = Attendance.__to_dict(options.get("ciselnik0"))
+            absence_type = Attendance.__parse_absence_type(str(type_id), absence_types)
 
         teacher_ids = record.get("teacherids", [])
         if not isinstance(teacher_ids, list):
             teacher_ids = []
 
-        end_time = Attendance.__empty_to_none(record.get("endtime"))
+        teachers = [
+            teacher
+            for teacher_id in teacher_ids
+            if (teacher := People(self.edupage).get_teacher(teacher_id)) is not None
+        ]
 
         return LessonAttendance(
             date=lesson_date,
             period=period,
-            presence=record.get("presence"),
+            start_time=start_time,
+            end_time=end_time,
+            is_whole_day=key == "ad",
+            presence=Presence.from_code(record.get("presence")),
             absence_type=absence_type,
-            subject_id=str(subject) if is_subject_id else None,
-            event_name=subject if subject is not None and not is_subject_id else None,
-            teacher_ids=[str(t) for t in teacher_ids],
+            subject=Subjects(self.edupage).get_subject(record.get("subjectid")),
+            teachers=teachers,
             note=Attendance.__empty_to_none(record.get("note")),
             excuse_note=Attendance.__empty_to_none(record.get("sanote")),
-            end_time=None if end_time is None else time.fromisoformat(end_time),
         )
 
     @ModuleHelper.logged_in
@@ -394,28 +464,33 @@ class Attendance(Module):
 
         response_html = self.__get_attendance_html(user_id_number)
         attendance_data = Attendance.__parse_attendance_data(response_html)
-        absence_types = Attendance.__parse_absence_types(response_html)
+        ttdb = Attendance.__parse_object_after(response_html, "ttdb.fill(")
+        options = Attendance.__parse_object_after(response_html, ".options={")
 
         days = self.__get_user_data(attendance_data, "students", target_user_id_number)
 
         lessons = []
         for raw_date, day in days.items():
-            # A day without records is an empty array instead of an object
-            if not isinstance(day, dict):
+            try:
+                lesson_date = date.fromisoformat(raw_date)
+            except (TypeError, ValueError):
                 continue
 
-            for period, record in day.items():
-                # Skips arrival/departure times and standalone excuse notes
+            for key, record in Attendance.__to_dict(day).items():
+                # Skips the same entries as isSaPeriod in dochadzka.js, e.g. arrival
+                # and departure times
                 if not isinstance(record, dict) or "presence" not in record:
+                    continue
+                if key.startswith("a") and key != "ad":
                     continue
 
                 try:
-                    lesson_date = date.fromisoformat(raw_date)
-                    lessons.append(
-                        Attendance.__parse_lesson(lesson_date, period, record, absence_types)
+                    lesson = self.__parse_lesson(
+                        lesson_date, key, record, ttdb, options
                     )
-                except (TypeError, ValueError):
-                    # One malformed record shouldn't hide the others
+                except (KeyError, TypeError, ValueError, AttributeError):
                     continue
+
+                lessons.append(lesson)
 
         return lessons

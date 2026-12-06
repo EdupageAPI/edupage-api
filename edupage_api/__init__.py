@@ -178,7 +178,7 @@ class Edupage(EdupageModule):
         return Attendance(self).get_days_with_available_attendance(user_id)
 
     def get_lesson_attendance(self, user_id: str) -> list[LessonAttendance]:
-        """Get every lesson with an attendance record (absence, late arrival, school event, ...).
+        """Get every lesson with an attendance record (absence, late arrival, leaving early, ...).
 
         Note: To get your own attendance, pass `edupage.get_user_id()` as `user_id`
 
@@ -186,7 +186,8 @@ class Edupage(EdupageModule):
             user_id (str): This user's attendance data will be in the result.
 
         Returns:
-            list[LessonAttendance]: One entry per recorded lesson or event, with the absence type and excuse note.
+            list[LessonAttendance]: One entry per recorded lesson, with the absence type and excuse note.
+                Records keyed by a start time or a part of the day have no `period`, whole-day records have no times.
 
         Raises:
             MissingDataException: The attendance page didn't contain attendance data.

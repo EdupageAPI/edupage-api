@@ -6,7 +6,6 @@ import re
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from enum import Enum
-from typing import Optional
 
 from edupage_api.module import Module, ModuleHelper
 from edupage_api.people import EduTeacher, People
@@ -19,7 +18,7 @@ from edupage_api.exceptions import (
 
 
 @dataclass
-class AttendenceStatDetail:
+class AttendanceStatDetail:
     count: float
     excused: float
     unexcused: float
@@ -27,19 +26,19 @@ class AttendenceStatDetail:
 
 @dataclass
 class AttendanceStatistic:
-    total_lessons_absent: AttendenceStatDetail
-    total_late_minutes: AttendenceStatDetail
-    total_early_minutes: AttendenceStatDetail
+    total_lessons_absent: AttendanceStatDetail
+    total_late_minutes: AttendanceStatDetail
+    total_early_minutes: AttendanceStatDetail
 
-    theory_lessons_total: AttendenceStatDetail
-    theory_lessons_absent: AttendenceStatDetail
-    theory_late_minutes: AttendenceStatDetail
-    theory_early_minutes: AttendenceStatDetail
+    theory_lessons_total: AttendanceStatDetail
+    theory_lessons_absent: AttendanceStatDetail
+    theory_late_minutes: AttendanceStatDetail
+    theory_early_minutes: AttendanceStatDetail
 
-    training_lessons_total: AttendenceStatDetail
-    training_lessons_absent: AttendenceStatDetail
-    training_late_minutes: AttendenceStatDetail
-    training_early_minutes: AttendenceStatDetail
+    training_lessons_total: AttendanceStatDetail
+    training_lessons_absent: AttendanceStatDetail
+    training_late_minutes: AttendanceStatDetail
+    training_early_minutes: AttendanceStatDetail
 
     late_count: float
     early_count: float
@@ -52,8 +51,8 @@ class AttendanceStatistic:
 @dataclass
 class Arrival:
     date: date
-    arrival: Optional[datetime]
-    departure: Optional[datetime]
+    arrival: datetime | None
+    departure: datetime | None
 
 
 class Presence(str, Enum):
@@ -190,7 +189,8 @@ class Attendance(Module):
 
     @staticmethod
     def __get_user_data(attendance_data, section, target_id):
-        records = Attendance.__normalize_to_dict(attendance_data.get(section))
+        # Some schools don't send "dateStats" at all
+        records = Attendance.__normalize_to_dict(attendance_data.get(section, []))
         if target_id in records:
             return Attendance.__normalize_to_dict(records[target_id])
 
@@ -215,8 +215,11 @@ class Attendance(Module):
             "account, call `Edupage.switch_to_child` first."
         )
 
+    @ModuleHelper.logged_in
     def get_days_with_available_attendance(self, user_id: str) -> list[date]:
-        user_id_number = Attendance.__get_user_id_number(self.edupage.get_user_id())
+        user_id_number = Attendance.__get_user_id_number(
+            self.edupage.get_user_id()  # pyright: ignore[reportAttributeAccessIssue]
+        )
 
         target_user_id_number = Attendance.__get_user_id_number(user_id)
         attendance_data = self.__get_attendance_data(user_id_number)
@@ -226,6 +229,13 @@ class Attendance(Module):
         )
 
         return [datetime.strptime(d, "%Y-%m-%d").date() for d in stats.keys()]
+
+    @staticmethod
+    def __parse_arrival_time(day: date, value: str | None) -> datetime | None:
+        if value is None:
+            return None
+
+        return datetime.combine(day, time.fromisoformat(value))
 
     @ModuleHelper.logged_in
     def get_arrivals(self, user_id: str) -> dict[str, Arrival]:
@@ -242,39 +252,31 @@ class Attendance(Module):
 
         arrivals = {}
         for raw_date, arrival_data in detailed_stats.items():
+            if not isinstance(arrival_data, dict):
+                continue
+
             if "prichod" not in arrival_data and "odchod" not in arrival_data:
                 continue
 
-            parsed_date = datetime.strptime(raw_date, "%Y-%m-%d").date()
-
-            arrival_time = (
-                datetime.strptime(
-                    arrival_data.get("prichod"),
-                    "%H:%M:%S",
-                ).replace(
-                    year=parsed_date.year, month=parsed_date.month, day=parsed_date.day
+            try:
+                parsed_date = date.fromisoformat(raw_date)
+                arrival_time = Attendance.__parse_arrival_time(
+                    parsed_date, arrival_data.get("prichod")
                 )
-                if arrival_data.get("prichod") is not None
-                else None
-            )
-
-            departure_time = (
-                datetime.strptime(
-                    arrival_data.get("odchod"),
-                    "%H:%M:%S",
-                ).replace(
-                    year=parsed_date.year, month=parsed_date.month, day=parsed_date.day
+                departure_time = Attendance.__parse_arrival_time(
+                    parsed_date, arrival_data.get("odchod")
                 )
-                if arrival_data.get("odchod") is not None
-                else None
-            )
+            except (TypeError, ValueError):
+                continue
 
             arrivals[raw_date] = Arrival(parsed_date, arrival_time, departure_time)
 
         return arrivals
 
     @ModuleHelper.logged_in
-    def get_attendance_statistics(self, user_id: str, date: date):
+    def get_attendance_statistics(
+        self, user_id: str, date: date
+    ) -> AttendanceStatistic:
         user_id_number = Attendance.__get_user_id_number(
             self.edupage.get_user_id()  # pyright: ignore[reportAttributeAccessIssue]
         )
@@ -293,67 +295,67 @@ class Attendance(Module):
             )
         stats = self.__normalize_to_dict(user_stats[date_key])
 
-        total_lessons_absent = AttendenceStatDetail(
+        total_lessons_absent = AttendanceStatDetail(
             count=stats.get("absent"),
             excused=stats.get("excused"),
             unexcused=stats.get("unexcused"),
         )
 
-        total_late_minutes = AttendenceStatDetail(
+        total_late_minutes = AttendanceStatDetail(
             count=stats.get("late_minutes"),
             excused=stats.get("late_excused_auto"),
             unexcused=stats.get("late_unexcused_auto"),
         )
 
-        total_early_minutes = AttendenceStatDetail(
+        total_early_minutes = AttendanceStatDetail(
             count=stats.get("early_minutes"),
             excused=stats.get("early_excused_auto"),
             unexcused=stats.get("early_unexcused_auto"),
         )
 
-        theory_lessons_total = AttendenceStatDetail(
+        theory_lessons_total = AttendanceStatDetail(
             count=stats.get("teoria_absent"),
             excused=stats.get("teoria_excused"),
             unexcused=stats.get("teoria_unexcused"),
         )
 
-        theory_lessons_absent = AttendenceStatDetail(
+        theory_lessons_absent = AttendanceStatDetail(
             count=stats.get("teoria_absent_only"),
             excused=stats.get("teoria_absent_excused"),
             unexcused=stats.get("teoria_absent_unexcused"),
         )
 
-        theory_early_minutes = AttendenceStatDetail(
+        theory_early_minutes = AttendanceStatDetail(
             count=stats.get("teoria_early"),
             excused=stats.get("teoria_early_excused"),
             unexcused=stats.get("teoria_early_unexcused"),
         )
 
-        theory_late_minutes = AttendenceStatDetail(
+        theory_late_minutes = AttendanceStatDetail(
             count=stats.get("teoria_late"),
             excused=stats.get("teoria_late_excused"),
             unexcused=stats.get("teoria_late_unexcused"),
         )
 
-        training_lessons_total = AttendenceStatDetail(
+        training_lessons_total = AttendanceStatDetail(
             count=stats.get("prax_absent"),
             excused=stats.get("prax_excused"),
             unexcused=stats.get("prax_unexcused"),
         )
 
-        training_lessons_absent = AttendenceStatDetail(
+        training_lessons_absent = AttendanceStatDetail(
             count=stats.get("prax_absent_only"),
             excused=stats.get("prax_absent_excused"),
             unexcused=stats.get("prax_absent_unexcused"),
         )
 
-        training_early_minutes = AttendenceStatDetail(
+        training_early_minutes = AttendanceStatDetail(
             count=stats.get("prax_early"),
             excused=stats.get("prax_early_excused"),
             unexcused=stats.get("prax_early_unexcused"),
         )
 
-        training_late_minutes = AttendenceStatDetail(
+        training_late_minutes = AttendanceStatDetail(
             count=stats.get("prax_late"),
             excused=stats.get("prax_late_excused"),
             unexcused=stats.get("prax_late_unexcused"),

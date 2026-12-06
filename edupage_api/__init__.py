@@ -35,7 +35,7 @@ from edupage_api.timetables import Timetable, Timetables
 from edupage_api.attendance import (
     Attendance,
     AttendanceStatistic,
-    AttendenceStatDetail,
+    AttendanceStatDetail,
     Arrival,
     LessonAttendance,
 )
@@ -190,10 +190,10 @@ class Edupage(EdupageModule):
         Note: To get your data for your own attendance, pass `edupage.get_user_id()` as `user_id`
 
         Args:
-            user_id (str): This user's available attendence dates will be in the result.
+            user_id (str): This user's available attendance dates will be in the result.
 
-        Result:
-            list[datetime.date]: A list of all dates where attendence data is available.
+        Returns:
+            list[datetime.date]: A list of all dates where attendance data is available.
         """
 
         return Attendance(self).get_days_with_available_attendance(user_id)
@@ -226,7 +226,7 @@ class Edupage(EdupageModule):
         Args:
             user_id (str): This user's arrivals dates will be in the result.
 
-        Result:
+        Returns:
             dict[str, Arrival]: The keys of the dict are dates of the arrival in "YYYY-mm-dd" format (%Y-%m-%d). Contains all available arrival and departure data.
 
         Note: You don't have to rely on the keys of the dictionary, there is also a `Arrival.date` property.

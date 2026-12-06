@@ -86,6 +86,28 @@ class AttendanceTests(unittest.TestCase):
         with self.assertRaises(MissingDataException):
             api.get_attendance_statistics("Student-42", date(2026, 9, 24))
 
+    def test_school_without_date_stats(self):
+        api = self.attendance({"students": {"42": {
+            "2026-10-05": {"16-30": {"presence": "A", "studentabsent_typeid": ""}},
+        }}})
+
+        self.assertEqual(api.get_days_with_available_attendance("Student42"), [])
+        with self.assertRaises(MissingDataException):
+            api.get_attendance_statistics("Student42", date(2026, 10, 5))
+
+    def test_malformed_arrival_is_skipped(self):
+        api = self.attendance({"students": {"42": {
+            "2026-10-05": {"prichod": "not a time"},
+            "2026-10-06": {"prichod": "07:50:00", "2": {"presence": "A"}},
+            "2026-10-07": [],
+        }}})
+
+        arrivals = api.get_arrivals("Student42")
+
+        self.assertEqual(list(arrivals), ["2026-10-06"])
+        self.assertEqual(arrivals["2026-10-06"].arrival, datetime(2026, 10, 6, 7, 50))
+        self.assertIsNone(arrivals["2026-10-06"].departure)
+
     TTDB = {
         "periods": [
             {"id": "0", "starttime": "07:05", "endtime": "07:50"},

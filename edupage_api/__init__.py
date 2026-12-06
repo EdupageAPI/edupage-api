@@ -312,6 +312,26 @@ class Edupage(EdupageModule):
         """
         return TimelineEvents(self).get_notifications_history(date_from)
 
+    def get_message_replies(self, message_id: int) -> list[TimelineEvent]:
+        """Get every reply in a message's thread.
+
+        `get_notifications` and `get_notification_history` only include some of the
+        replies, so `TimelineEvent.reaction_count` can be higher than the replies
+        you see there. This loads the whole thread, like opening it on the website.
+
+        Args:
+            message_id (int): `event_id` of the original message
+                (an `EventType.MESSAGE` event whose `response_to` is `None`).
+
+        Returns:
+            list[TimelineEvent]: The replies, without the original message.
+
+        Raises:
+            RequestError: If EduPage returns an error status.
+            MissingDataException: If the response has no thread.
+        """
+        return TimelineEvents(self).get_message_replies(message_id)
+
     def cloud_upload(self, fd: TextIOWrapper) -> EduCloudFile:
         """Upload file to EduPage cloud.
 

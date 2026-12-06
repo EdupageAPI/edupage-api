@@ -15,18 +15,27 @@ from edupage_api.people import EduTeacher
 class EduGrade:
     event_id: int
     title: str
-    grade_n: Optional[Union[int, float, str]]
-    comment: Optional[str]
+    grade_n: int | float | str | None
+    comment: str | None
     date: datetime
     subject_id: int
-    subject_name: Optional[str]
-    teacher: Optional[EduTeacher]
-    max_points: Optional[float]
-    more_details: Optional[list[str]]
+    subject_name: str | None
+    teacher: EduTeacher | None
+    max_points: float | None
+    more_details: list[str] | None
     importance: float
     verbal: bool
     percent: float
-    class_grade_avg: Optional[float]
+    class_grade_avg: float | None
+
+@dataclass
+class EduTextGrade:
+    grade_id: int
+    comment: str | None
+    grade_type: str
+    date: datetime | None
+    subject_id: int
+    subject_name: str | None
 
 class Term(Enum):
     FIRST = "P1"
@@ -60,7 +69,49 @@ class Grades(Module):
             raise FailedToParseGradeDataError("Failed to parse JSON")
 
     @ModuleHelper.logged_in
-    def get_grades(self, term: Optional[Term], year: Optional[int]) -> list[EduGrade]:
+    def get_text_grades(self, term: Term | None, year: int | None) -> list[EduTextGrade]:
+        grade_data = (
+            self.__get_grade_data_for_term(term, year)
+            if term and year
+            else self.__get_grade_data()
+        )
+        
+        text_grades = grade_data.get("vsetkyVcelicky")
+
+        grades = []
+        for grade in text_grades:
+            grade_id = grade.get("VcelickaID")
+            comment = grade.get("p_text")
+            grade_type = grade.get("p_typ")
+
+            date_str = grade.get("p_datum")
+            date = datetime.strptime(date_str, "%Y-%m-%d %H:%M:%S") \
+                if date_str is not None else None
+
+            subject_id_str = grade.get("PredmetID")
+            if subject_id_str is None or subject_id_str == "vsetky":
+                continue
+
+            subject_id = int(subject_id_str)
+            subject_name = grade.get("predmet_meno")
+            if subject_name is None:
+                subject_name = DbiHelper(self.edupage).fetch_subject_name(subject_id)
+
+            grades.append(
+                EduTextGrade(
+                    grade_id,
+                    comment,
+                    grade_type,
+                    date,
+                    subject_id,
+                    subject_name
+                )
+            )
+
+        return grades
+
+    @ModuleHelper.logged_in
+    def get_grades(self, term: Term | None, year: int | None) -> list[EduGrade]:
         grade_data = (
             self.__get_grade_data_for_term(term, year)
             if term and year
@@ -77,10 +128,16 @@ class Grades(Module):
             if not event_id_str:
                 continue
 
+            # EduPage may send udalostid as a number, but the keys of
+            # vsetkyUdalosti["edupage"] are always strings
+            event_id_str = str(event_id_str)
             event_id = int(event_id_str)
 
             # Title
             details = grade_details.get(event_id_str)
+            if details is None:
+                continue
+
             title = details.get("p_meno")
 
             # Date
@@ -109,7 +166,9 @@ class Grades(Module):
                     teacher = EduTeacher.parse(teacher_data, teacher_id, self.edupage)
 
             # Maximal points and importance
-            grade_type = details.get("p_typ_udalosti")
+            grade_type = str(details.get("p_typ_udalosti"))
+            max_points = None
+            importance = None
             if grade_type == "1":
                 # Normal grade (1 – 5)
                 max_points = None
@@ -120,7 +179,13 @@ class Grades(Module):
                 importance = None
             elif grade_type == "3":
                 # Percental grade (0 – 100 %)
-                max_points = float(details.get("p_vaha_body"))
+                # p_vaha_body is sometimes missing (#133)
+                max_points_raw = details.get("p_vaha_body")
+                max_points = None if max_points_raw is None else float(max_points_raw)
+                importance = float(details.get("p_vaha")) / 20
+            elif details.get("p_vaha") is not None:
+                # Other grade types (e.g. "4" – symbolic grades like "Ú")
+                # have no maximal points, only importance
                 importance = float(details.get("p_vaha")) / 20
 
             # More details coming from Edupage metadata
@@ -155,6 +220,7 @@ class Grades(Module):
                     percent = None
             except:
                 verbal = True
+                percent = None
 
             class_grade_avg = None if details.get("priemer") is None else float(details.get("priemer"))
 

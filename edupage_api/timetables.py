@@ -1,7 +1,6 @@
 import json
 from dataclasses import dataclass
-from datetime import date, datetime, time
-from typing import List, Optional, Union
+from datetime import date, datetime, time, timedelta
 
 from edupage_api.classes import Class, Classes
 from edupage_api.classrooms import Classroom, Classrooms
@@ -19,17 +18,17 @@ from edupage_api.utils import RequestUtil
 
 @dataclass
 class Lesson:
-    period: Optional[int]
+    period: int | None
     start_time: time
     end_time: time
     duration: int
-    subject: Optional[Subject]
-    classes: Optional[List[Class]]
-    groups: Optional[List[str]]
-    teachers: Optional[List[EduTeacher]]
-    classrooms: Optional[List[Classroom]]
-    curriculum: Optional[str]
-    online_lesson_link: Optional[str]
+    subject: Subject | None
+    classes: list[Class] | None
+    groups: list[str] | None
+    teachers: list[EduTeacher] | None
+    classrooms: list[Classroom] | None
+    curriculum: str | None
+    online_lesson_link: str | None
     is_cancelled: bool
     is_event: bool
 
@@ -65,7 +64,7 @@ class Lesson:
 
 @dataclass
 class Timetable:
-    lessons: List[Lesson]
+    lessons: list[Lesson]
 
     def __iter__(self):
         return iter(self.lessons)
@@ -102,6 +101,29 @@ class Timetables(Module):
             raise MissingDataException("You have no dp! (try logging in again)")
 
         return dp.get("year")
+
+    def __get_school_year_start(self, year: int) -> date:
+        if self.edupage.school_settings is None:
+            raise MissingDataException(
+                "You have no school settings! (try logging in again)"
+            )
+
+        # ASC.req.schoolYear_turnOver in Edupage's bundle_main.min.js
+        custom_start_dates = self.edupage.school_settings.get("custom_turnover") or {}
+        start_day = self.edupage.school_settings.get("schoolyear_turnover") or "08-01"
+
+        return date.fromisoformat(
+            custom_start_dates.get(str(year)) or f"{year}-{start_day}"
+        )
+
+    def get_school_year_range(self) -> tuple[date, date]:
+        year = self.get_school_year()
+
+        start = self.__get_school_year_start(year)
+        # Weirdly, this is how the end is calculated by Edupage
+        end = self.__get_school_year_start(year + 1) - timedelta(days=1)
+
+        return start, end
 
     def __get_timetable_data(self, target_id: int, table: str, date: date):
         request_data = {
@@ -176,6 +198,11 @@ class Timetables(Module):
 
         response_start = self.edupage.get_user_id() + '",'
         response_end = ",["
+
+        if response_start not in curriculum_response.text:
+            raise MissingDataException(
+                "The server didn't return a timetable for this account."
+            )
 
         curriculum_json = curriculum_response.text.split(response_start)[1].rsplit(
             response_end, 1
@@ -258,6 +285,12 @@ class Timetables(Module):
             except AttributeError:
                 curriculum = None
 
+            # Some school events carry their title outside flags.event.
+            if not curriculum and is_event and subject is None:
+                event_name = lesson.get("name")
+                if isinstance(event_name, str) and event_name.strip():
+                    curriculum = event_name
+
             lesson_object = Lesson(
                 period,
                 start_time,
@@ -278,16 +311,34 @@ class Timetables(Module):
         return Timetable(lessons)
 
     @ModuleHelper.logged_in
-    def get_my_timetable(self, date: date) -> Optional[Timetable]:
+    def get_my_timetable(self, date: date) -> Timetable | None:
+        selected_child_id = self.edupage._selected_child_id
+
+        if selected_child_id is None and "Rodic" in self.edupage.get_user_id():
+            raise MissingDataException(
+                "A parent account has no timetable of its own, "
+                "select a child with switch_to_child() first."
+            )
+
+        if selected_child_id is not None:
+            student = People(self.edupage).get_student(selected_child_id)
+
+            if student is None:
+                raise MissingDataException(
+                    f"Selected child with ID {selected_child_id} was not found."
+                )
+
+            return self.get_timetable(student, date)
+
         plan = self.__get_date_plan(date)
         return self.__parse_timetable(plan)
 
     @ModuleHelper.logged_in
     def get_timetable(
         self,
-        target: Union[EduTeacher, EduStudent, Class, Classroom],
+        target: EduTeacher | EduStudent | Class | Classroom,
         date: date,
-    ) -> Optional[Timetable]:
+    ) -> Timetable | None:
 
         lookup = {
             EduTeacher: ("teachers", "person_id"),

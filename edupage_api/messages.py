@@ -9,7 +9,7 @@ from edupage_api.people import EduAccount
 
 class Messages(Module):
     def send_message(
-        self, recipients: Union[list[EduAccount], EduAccount, list[str]], body: str
+        self, recipients: list[EduAccount] | EduAccount | list[str], body: str
     ) -> int:
         recipient_string = ""
 
@@ -17,7 +17,7 @@ class Messages(Module):
             if len(recipients) == 0:
                 raise InvalidRecipientsException("The recipients parameter is empty!")
 
-            if type(recipients[0]) == EduAccount:
+            if isinstance(recipients[0], EduAccount):
                 recipient_string = ";".join([r.get_id() for r in recipients])
             else:
                 recipient_string = ";".join(recipients)

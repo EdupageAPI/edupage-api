@@ -18,8 +18,12 @@ from edupage_api.exceptions import RequestError, MissingDataException
 class EventType(str, Enum):
     # Messages
     MESSAGE = "sprava"
+    CHAT = "chat"
     POLL = "anketa"
     NEWS = "news"
+    GENERIC_NOTIFICATION = "genotif"
+    TEACHER_CONSULTATION = "konzultaciemsg"
+    LIBRARY = "library"
 
     # ****************************************
 
@@ -31,6 +35,7 @@ class EventType(str, Enum):
     PROJECT_EXAM = "pexam"
     SHORT_EXAM = "sexam"
     TESTING = "testing"
+    TEST_ME_MODULE = "testme"
 
     # Exam manipulation
     EXAM_ASSIGNMENT = "testpridelenie"
@@ -58,6 +63,7 @@ class EventType(str, Enum):
     PROCESS = "process"
     SCHOOL_EVENT = "schoolevent"
     SCHOOL_TRIP = "trip"
+    ENROLLMENT = "signin"
     TEACHER_MEETING = "meeting"
 
     # Free days
@@ -92,6 +98,7 @@ class EventType(str, Enum):
 
     # Absence
     EXCUSED_LESSON = "ospravedlnenka"
+    EXCUSED_LESSON_REMINDER = "ospravedlnenka_reminder"
     REPRESENTATION = "representation"
     STUDENT_ABSENT = "student_absent"
 
@@ -101,6 +108,8 @@ class EventType(str, Enum):
     FOOD_CREDIT = "strava_kredit"
     FOOD_SERVED = "strava_vydaj"
     NEW_MENU = "h_stravamenu"
+    NEW_MENU_UPLOADED = "stravamenu"
+    FOOD_ADMINISTRATION = "strava_prerusObnovObj"
 
     # ****************************************
 
@@ -111,9 +120,17 @@ class EventType(str, Enum):
     # Photo album
     ALBUM = "album"
 
+    # Payments
+    PAYMENTS_PUBLISHED = "payments"
+
+    # Lost and found
+    LOST_AND_FOUND = "lost"
+
     # Other
     BEE = "vcelicka"
     OTHER = "other"
+    SETTINGS = "settings"
+    TWO_FACTOR_AUTHENTICATION = "fa2"
 
     # Helper
     H_ATTENDANCE = "h_attendance"
@@ -137,7 +154,7 @@ class EventType(str, Enum):
     H_USERPHOTO = "h_userphoto"
 
     @staticmethod
-    def parse(event_type_str: str) -> Optional[EventType]:
+    def parse(event_type_str: str) -> EventType | None:
         return ModuleHelper.parse_enum(
             event_type_str, EventType  # pyright: ignore[reportArgumentType]
         )
@@ -148,25 +165,37 @@ class TimelineEvent:
     event_id: int
     timestamp: datetime
     text: str
-    author: Union[EduAccount, str]
-    recipient: Union[EduAccount, str]
+    author: EduAccount | str
+    recipient: EduAccount | str
     event_type: EventType
     additional_data: dict
     is_done: bool = False
-    done_at: Optional[datetime] = None
+    done_at: datetime | None = None
     is_starred: bool = False
     reaction_count: int = 0
-    created_at: Optional[datetime] = None
+    created_at: datetime | None = None
     is_removed: bool = False
+
+    # Meaning depends on `event_type`, e.g. chat_id for EventType.CHAT.
+    # An int when the value is numeric, otherwise the raw str (e.g. hex IDs, dates).
+    other_id: int | str | None = None
+
+    # event_id of the event this one replies to,
+    # e.g. a reply to an EventType.MESSAGE points to the original message's event_id.
+    response_to: int | None = None
+
+    # Meaning depends on `event_type`, e.g. the deadline day for EventType.HOMEWORK.
+    event_time: datetime | None = None
 
 
 class TimelineEvents(Module):
     def __parse_items(
-        self, timeline_items: dict, user_props: Optional[dict] = None
+        self, timeline_items: dict, user_props: dict | None = None
     ) -> list[TimelineEvent]:
         output = []
 
-        if user_props is None:
+        # EduPage also returns [] when there are no user properties.
+        if not isinstance(user_props, dict):
             user_props = {}
 
         for event in timeline_items:
@@ -187,10 +216,19 @@ class TimelineEvents(Module):
             )
             text = event.get("text")
 
-            # what about different languages?
-            # for message event type
-            if text.startswith("Dôležitá správa"):
-                text = event_data.get("messageContent")
+            # Important messages have a localized placeholder in `text`.
+            # Prefer the actual body without depending on the account language.
+            message_content = (
+                event_data.get("messageContent")
+                if isinstance(event_data, dict)
+                else None
+            )
+            if (
+                event_type == EventType.MESSAGE
+                and isinstance(message_content, str)
+                and message_content.strip()
+            ):
+                text = message_content
 
             if text == "":
                 try:
@@ -268,6 +306,32 @@ class TimelineEvents(Module):
 
             is_removed = event.get("removed") == "1"
 
+            other_id = None
+            ineid = event.get("ineid")
+            if ineid:
+                try:
+                    other_id = int(ineid)
+                except (ValueError, TypeError):
+                    other_id = ineid
+
+            response_to = None
+            reakcia_na = event.get("reakcia_na")
+            if reakcia_na:
+                try:
+                    response_to = int(reakcia_na)
+                except (ValueError, TypeError):
+                    pass
+
+            event_time = None
+            event_time_str = event.get("cas_udalosti")
+            if event_time_str:
+                try:
+                    event_time = datetime.strptime(
+                        event_time_str, "%Y-%m-%d %H:%M:%S"
+                    )
+                except (ValueError, TypeError):
+                    pass
+
             event = TimelineEvent(
                 event_id,
                 event_timestamp,
@@ -282,6 +346,9 @@ class TimelineEvents(Module):
                 reaction_count=reaction_count,
                 created_at=created_at,
                 is_removed=is_removed,
+                other_id=other_id,
+                response_to=response_to,
+                event_time=event_time,
             )
             output.append(event)
 

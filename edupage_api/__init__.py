@@ -10,8 +10,11 @@ from edupage_api.classes import Class, Classes
 from edupage_api.classrooms import Classroom, Classrooms
 from edupage_api.cloud import Cloud, EduCloudFile
 from edupage_api.custom_request import CustomRequest
-from edupage_api.grades import EduGrade, Grades, Term
-from edupage_api.login import Login, TwoFactorLogin
+from edupage_api.grades import EduGrade, EduTextGrade, Grades, Term
+from edupage_api.homework import EduHomework, Homework, HomeworkCategory, HomeworkType
+from edupage_api.login import Login
+from edupage_api.login_session import LoginSession
+from edupage_api.twofactor import TwoFactorLogin
 from edupage_api.lunches import Lunches, Meals
 from edupage_api.messages import Messages
 from edupage_api.module import EdupageModule
@@ -22,6 +25,7 @@ from edupage_api.people import (
     EduStudentSkeleton,
     EduTeacher,
     People,
+    UnknownTeacher,
 )
 from edupage_api.ringing import RingingTime, RingingTimes
 from edupage_api.subjects import Subject, Subjects
@@ -51,16 +55,24 @@ class Edupage(EdupageModule):
         self.is_logged_in = False
         self.subdomain = None
         self.gsec_hash = None
+        self.school_settings = None
         self.username = None
+        self._selected_child_id = None
 
         self.session = requests.session()
         self.session.request = functools.partial(
             self.session.request, timeout=request_timeout
         )
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.logout()
+
     def login(
         self, username: str, password: str, subdomain: str
-    ) -> Optional[TwoFactorLogin]:
+    ) -> TwoFactorLogin | None:
         """Login while specifying the subdomain to log into.
 
         Args:
@@ -75,7 +87,7 @@ class Edupage(EdupageModule):
 
         return Login(self).login(username, password, subdomain)
 
-    def login_auto(self, username: str, password: str) -> Optional[TwoFactorLogin]:
+    def login_auto(self, username: str, password: str) -> TwoFactorLogin | None:
         """Login using https://portal.edupage.org. If this doesn't work, please use `Edupage.login`.
 
         Args:
@@ -89,7 +101,16 @@ class Edupage(EdupageModule):
 
         return Login(self).login(username, password)
 
-    def get_students(self) -> Optional[list[EduStudent]]:
+    def logout(self):
+        """Log out of EduPage, invalidating the session on the server.
+
+        The `Edupage` object is reset to its logged-out state and can be used
+        to log in again. Calling this while not logged in only clears local state.
+        """
+
+        LoginSession(self).logout()
+
+    def get_students(self) -> list[EduStudent] | None:
         """Get list of all students in your class.
 
         Returns:
@@ -98,7 +119,7 @@ class Edupage(EdupageModule):
 
         return People(self).get_students()
 
-    def get_all_students(self) -> Optional[list[EduStudentSkeleton]]:
+    def get_all_students(self) -> list[EduStudentSkeleton] | None:
         """Get list of all students in your school.
 
         Returns:
@@ -107,7 +128,7 @@ class Edupage(EdupageModule):
 
         return People(self).get_all_students()
 
-    def get_teachers(self) -> Optional[list[EduTeacher]]:
+    def get_teachers(self) -> list[EduTeacher] | None:
         """Get list of all teachers in your school.
 
         Returns:
@@ -116,7 +137,7 @@ class Edupage(EdupageModule):
 
         return People(self).get_teachers()
 
-    def get_classrooms(self) -> Optional[list[Classroom]]:
+    def get_classrooms(self) -> list[Classroom] | None:
         """Get list of all classrooms in your school.
 
         Returns:
@@ -125,7 +146,7 @@ class Edupage(EdupageModule):
 
         return Classrooms(self).get_classrooms()
 
-    def get_classes(self) -> Optional[list[Class]]:
+    def get_classes(self) -> list[Class] | None:
         """Get list of all classes in your school.
 
         Returns:
@@ -134,7 +155,7 @@ class Edupage(EdupageModule):
 
         return Classes(self).get_classes()
 
-    def get_subjects(self) -> Optional[list[Subject]]:
+    def get_subjects(self) -> list[Subject] | None:
         """Get list of all subjects in your school.
 
         Returns:
@@ -213,9 +234,7 @@ class Edupage(EdupageModule):
 
         return Attendance(self).get_arrivals(user_id)
 
-    def send_message(
-        self, recipients: Union[list[EduAccount], EduAccount], body: str
-    ) -> int:
+    def send_message(self, recipients: list[EduAccount] | EduAccount, body: str) -> int:
         """Send message.
 
         Args:
@@ -228,7 +247,7 @@ class Edupage(EdupageModule):
 
         return Messages(self).send_message(recipients, body)
 
-    def get_my_timetable(self, date: date) -> Optional[Timetable]:
+    def get_my_timetable(self, date: date) -> Timetable | None:
         """Get timetable for the logged-in user on a specified date.
 
         Args:
@@ -240,7 +259,7 @@ class Edupage(EdupageModule):
 
         return Timetables(self).get_my_timetable(date)
 
-    def get_meals(self, date: date) -> Optional[Meals]:
+    def get_meals(self, date: date) -> Meals | None:
         """Get lunches.
 
         Args:
@@ -296,6 +315,15 @@ class Edupage(EdupageModule):
 
         return Grades(self).get_grades(year=None, term=None)
 
+    def get_text_grades(self) -> list[EduTextGrade]:
+        """Get a list of all text grades (commendations).
+
+        Returns:
+            list[EduTextGrade]: List of `EduTextGrade`s
+        """
+
+        return Grades(self).get_text_grades(year=None, term=None)
+
     def get_grades_for_term(self, year: int, term: Term) -> list[EduGrade]:
         """Get a list of all available grades for a given year and term
 
@@ -304,6 +332,34 @@ class Edupage(EdupageModule):
         """
 
         return Grades(self).get_grades(year=year, term=term)
+
+    def get_text_grades_for_term(self, year: int, term: Term) -> list[EduTextGrade]:
+        """Get a list of all available text grades (commendations) for a given year and term
+
+        Returns:
+            list[EduTextGrade]: List of `EduTextGrade`s
+        """
+
+        return Grades(self).get_text_grades(year=year, term=term)
+
+    def get_homework(
+        self, date_from: date | None = None, date_to: date | None = None
+    ) -> list[EduHomework]:
+        """Get homework and announced exams (the "DÚ / písemky" page).
+
+        Args:
+            date_from (datetime.date, optional): Start of the range. Defaults to the first day of the current school year.
+            date_to (datetime.date, optional): End of the range. Defaults to the last day of the current school year.
+
+        Returns:
+            list[EduHomework]: List of `EduHomework`s, without deleted ones.
+
+        Raises:
+            MissingDataException: The page didn't contain the homework list,
+                or the school settings from login are missing.
+        """
+
+        return Homework(self).get_homework(date_from, date_to)
 
     def get_user_id(self) -> str:
         """Get your EduPage user ID.
@@ -331,14 +387,17 @@ class Edupage(EdupageModule):
 
         return CustomRequest(self).custom_request(url, method, data, headers)
 
-    def get_missing_teachers(self, date: date) -> list[EduTeacher]:
+    def get_missing_teachers(
+        self, date: date
+    ) -> list[EduTeacher | UnknownTeacher] | None:
         """Get missing teachers for a given date.
 
         Args:
             date (datetime.date): The date you want to get this information for.
 
         Returns:
-            list[EduTeacher]: List of the missing teachers for `date`.
+            list[EduTeacher | UnknownTeacher] | None: List of the missing teachers for `date`.
+                Teachers who are listed as missing, but are not in the school's list of teachers, are returned as `UnknownTeacher`s.
         """
         return Substitution(self).get_missing_teachers(date)
 
@@ -363,9 +422,9 @@ class Edupage(EdupageModule):
 
     def get_timetable(
         self,
-        target: Union[EduTeacher, EduStudent, Class, Classroom],
+        target: EduTeacher | EduStudent | Class | Classroom,
         date: date,
-    ) -> Optional[Timetable]:
+    ) -> Timetable | None:
         """Get timetable of a teacher, student, class, or classroom for a specific date.
 
         Args:
@@ -389,7 +448,7 @@ class Edupage(EdupageModule):
         """
         return RingingTimes(self).get_next_ringing_time(date_time)
 
-    def switch_to_child(self, child: Union[EduAccount, int]):
+    def switch_to_child(self, child: EduAccount | int):
         """Switch to an account of a child - can only be used on parent accounts
 
         Args:
@@ -402,6 +461,14 @@ class Edupage(EdupageModule):
     def switch_to_parent(self):
         """Switches back to your parent account - can only be used on parent accounts"""
         Parent(self).switch_to_parent()
+
+    def get_subdomains(self) -> list[str]:
+        """Get the subdomains of the schools your parent account has access to - can only be used on parent accounts.
+
+        Returns:
+            list[str]: The subdomain of each school (including the one you're currently logged into).
+        """
+        return Parent(self).get_subdomains()
 
     @classmethod
     def from_session_id(cls, session_id: str, subdomain: str, username: str):
@@ -417,6 +484,6 @@ class Edupage(EdupageModule):
         """
         instance = cls()
 
-        Login(instance).reload_data(subdomain, session_id, username)
+        LoginSession(instance).reload_data(subdomain, session_id, username)
 
         return instance

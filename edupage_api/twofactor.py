@@ -63,7 +63,7 @@ class TwoFactorLogin:
             page (str): The HTML of `/login/twofactor`.
 
         Returns:
-            Optional[TwoFactorLogin]: `None` if the page is not a known two-factor page.
+            TwoFactorLogin | None: `None` if the page is not a known two-factor page.
         """
 
         fields = cls.__extract_form_fields(page)

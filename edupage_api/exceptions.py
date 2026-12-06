@@ -52,6 +52,10 @@ class InvalidMealsData(Exception):
     pass
 
 
+class InvalidAttendanceDataException(Exception):
+    pass
+
+
 class Base64DecodeError(Exception):
     pass
 
@@ -61,6 +65,10 @@ class InvalidRecipientsException(Exception):
 
 
 class InvalidChildException(Exception):
+    pass
+
+
+class InvalidSchoolException(Exception):
     pass
 
 

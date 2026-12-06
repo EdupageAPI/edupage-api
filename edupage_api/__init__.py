@@ -12,13 +12,14 @@ from edupage_api.cloud import Cloud, EduCloudFile
 from edupage_api.custom_request import CustomRequest
 from edupage_api.excuse_notes import EduExcuseNote, ExcuseNotes
 from edupage_api.grades import EduGrade, EduTextGrade, Grades, Term
+from edupage_api.homework import EduHomework, Homework, HomeworkCategory, HomeworkType
 from edupage_api.login import Login
 from edupage_api.login_session import LoginSession
 from edupage_api.twofactor import TwoFactorLogin
 from edupage_api.lunches import Lunches, Meals
 from edupage_api.messages import Messages
 from edupage_api.module import EdupageModule
-from edupage_api.parent import Parent
+from edupage_api.parent import Parent, SchoolAccount, SchoolChild
 from edupage_api.people import (
     EduAccount,
     EduStudent,
@@ -32,6 +33,13 @@ from edupage_api.subjects import Subject, Subjects
 from edupage_api.substitution import Substitution, TimetableChange
 from edupage_api.timeline import TimelineEvent, TimelineEvents
 from edupage_api.timetables import Timetable, Timetables
+from edupage_api.attendance import (
+    Attendance,
+    AttendanceStatistic,
+    AttendanceStatDetail,
+    Arrival,
+    LessonAttendance,
+)
 
 
 class Edupage(EdupageModule):
@@ -48,6 +56,7 @@ class Edupage(EdupageModule):
         self.is_logged_in = False
         self.subdomain = None
         self.gsec_hash = None
+        self.school_settings = None
         self.username = None
         self._selected_child_id = None
 
@@ -73,7 +82,7 @@ class Edupage(EdupageModule):
             subdomain (str): Subdomain of your school (https://{subdomain}.edupage.org).
 
         Returns:
-            Optional[TwoFactorLogin]: Returns `None` if no second factor was needed to login,
+            TwoFactorLogin | None: Returns `None` if no second factor was needed to login,
             or the `TwoFactorLogin` object that is used to complete 2fa.
         """
 
@@ -87,7 +96,7 @@ class Edupage(EdupageModule):
             password (str): Your password.
 
         Returns:
-            Optional[TwoFactorLogin]: Returns `None` if no second factor was needed to login,
+            TwoFactorLogin | None: Returns `None` if no second factor was needed to login,
             or the `TwoFactorLogin` object that is used to complete 2fa.
         """
 
@@ -106,7 +115,7 @@ class Edupage(EdupageModule):
         """Get list of all students in your class.
 
         Returns:
-            Optional[list[EduStudent]]: List of `EduStudent`s.
+            list[EduStudent] | None: List of `EduStudent`s.
         """
 
         return People(self).get_students()
@@ -115,7 +124,7 @@ class Edupage(EdupageModule):
         """Get list of all students in your school.
 
         Returns:
-            Optional[list[EduStudentSkeleton]]: List of `EduStudentSkeleton`s.
+            list[EduStudentSkeleton] | None: List of `EduStudentSkeleton`s.
         """
 
         return People(self).get_all_students()
@@ -124,7 +133,7 @@ class Edupage(EdupageModule):
         """Get list of all teachers in your school.
 
         Returns:
-            Optional[list[EduTeacher]]: List of `EduTeacher`s.
+            list[EduTeacher] | None: List of `EduTeacher`s.
         """
 
         return People(self).get_teachers()
@@ -133,7 +142,7 @@ class Edupage(EdupageModule):
         """Get list of all classrooms in your school.
 
         Returns:
-            Optional[list[Classroom]]: List of `Classroom`s.
+            list[Classroom] | None: List of `Classroom`s.
         """
 
         return Classrooms(self).get_classrooms()
@@ -142,7 +151,7 @@ class Edupage(EdupageModule):
         """Get list of all classes in your school.
 
         Returns:
-            Optional[list[Class]]: List of `Class`es.
+            list[Class] | None: List of `Class`es.
         """
 
         return Classes(self).get_classes()
@@ -151,16 +160,104 @@ class Edupage(EdupageModule):
         """Get list of all subjects in your school.
 
         Returns:
-            Optional[list[Subject]]: List of `Subject`s.
+            list[Subject] | None: List of `Subject`s.
         """
 
         return Subjects(self).get_subjects()
+
+    def get_attendance_statistics(
+        self, date: date, user_id: str | None = None
+    ) -> AttendanceStatistic:
+        """Get a count of excused/unexcused/absent/late (and more) lessons.
+
+        Args:
+            date (datetime.date): Date from which you want attendance statistics.
+            user_id (str | None, optional): Whose attendance to get, e.g. `"Student123"`.
+                Defaults to the logged-in student, or on a parent account to the child
+                selected with `Edupage.switch_to_child`.
+
+        Returns:
+            AttendanceStatistic: The fetched statistics
+
+        Raises:
+            MissingDataException: The requested date has no available statistics.
+            MissingDataException: A parent account didn't select a child and passed no `user_id`.
+            InsufficientPermissionsException: This account can't see the attendance of `user_id`.
+        """
+
+        return Attendance(self).get_attendance_statistics(date, user_id)
+
+    def get_days_with_available_attendance(
+        self, user_id: str | None = None
+    ) -> list[date]:
+        """Get all dates where attendance data is available.
+
+        Args:
+            user_id (str | None, optional): Whose attendance to get, e.g. `"Student123"`.
+                Defaults to the logged-in student, or on a parent account to the child
+                selected with `Edupage.switch_to_child`.
+
+        Returns:
+            list[datetime.date]: A list of all dates where attendance data is available.
+
+        Raises:
+            MissingDataException: A parent account didn't select a child and passed no `user_id`.
+            InsufficientPermissionsException: This account can't see the attendance of `user_id`.
+        """
+
+        return Attendance(self).get_days_with_available_attendance(user_id)
+
+    def get_lesson_attendance(
+        self, user_id: str | None = None
+    ) -> list[LessonAttendance]:
+        """Get every lesson with an attendance record (absence, late arrival, leaving early, ...).
+
+        Args:
+            user_id (str | None, optional): Whose attendance to get, e.g. `"Student123"`.
+                Defaults to the logged-in student, or on a parent account to the child
+                selected with `Edupage.switch_to_child`.
+
+        Returns:
+            list[LessonAttendance]: One entry per recorded lesson, with the absence type and excuse note.
+                Records keyed by a start time or a part of the day have no `period`, whole-day records have no times.
+
+        Raises:
+            MissingDataException: The attendance page didn't contain attendance data.
+            MissingDataException: A parent account didn't select a child and passed no `user_id`.
+            InsufficientPermissionsException: This account can't see the attendance of `user_id`.
+        """
+
+        return Attendance(self).get_lesson_attendance(user_id)
+
+    def get_arrivals(self, user_id: str | None = None) -> dict[str, Arrival]:
+        """Get arrival and departure times from the attendance page.
+
+        Note:
+            The attendance page only lists them on some days, e.g. days with an absence,
+            so most days have no entry. Recent arrivals are also in the timeline,
+            as `EventType.ARRIVAL_TO_SCHOOL` events.
+
+        Args:
+            user_id (str | None, optional): Whose attendance to get, e.g. `"Student123"`.
+                Defaults to the logged-in student, or on a parent account to the child
+                selected with `Edupage.switch_to_child`.
+
+        Returns:
+            dict[str, Arrival]: The keys of the dict are dates of the arrival in "YYYY-mm-dd" format (%Y-%m-%d).
+                You don't have to rely on the keys of the dictionary, there is also a `Arrival.date` property.
+
+        Raises:
+            MissingDataException: A parent account didn't select a child and passed no `user_id`.
+            InsufficientPermissionsException: This account can't see the attendance of `user_id`.
+        """
+
+        return Attendance(self).get_arrivals(user_id)
 
     def send_message(self, recipients: list[EduAccount] | EduAccount, body: str) -> int:
         """Send message.
 
         Args:
-            recipients (Optional[list[EduAccount]]): Recipients of your message (list of `EduAccount`s).
+            recipients (list[EduAccount] | EduAccount): The recipient of your message, or a list of recipients.
             body (str): Body of your message.
 
         Returns:
@@ -176,7 +273,7 @@ class Edupage(EdupageModule):
             date (datetime.date): The date for which you want to get timetable
 
         Returns:
-            Optional[Timetable]: `Timetable` object for the specified date, if available; otherwise, `None`.
+            Timetable | None: `Timetable` object for the specified date, if available; otherwise, `None`.
         """
 
         return Timetables(self).get_my_timetable(date)
@@ -188,7 +285,7 @@ class Edupage(EdupageModule):
             date (datetime.date): Date from which you want to get lunches.
 
         Returns:
-            Optional[Lunch]: Lunch object for entered date.
+            Meals | None: The meals for `date`.
         """
 
         return Lunches(self).get_meals(date)
@@ -263,6 +360,28 @@ class Edupage(EdupageModule):
         """
 
         return Grades(self).get_text_grades(year=year, term=term)
+
+    def get_homework(
+        self, date_from: date | None = None, date_to: date | None = None
+    ) -> list[EduHomework]:
+        """Get homework and announced exams (the "DÚ / písemky" page).
+
+        On a parent account, the list is for the selected child only (see `get_selected_child()`).
+        Use `switch_to_child()` to get another child's homework.
+
+        Args:
+            date_from (datetime.date, optional): Start of the range. Defaults to the first day of the current school year.
+            date_to (datetime.date, optional): End of the range. Defaults to the last day of the current school year.
+
+        Returns:
+            list[EduHomework]: List of `EduHomework`s, without deleted ones.
+
+        Raises:
+            MissingDataException: The page didn't contain the homework list,
+                or the school settings from login are missing.
+        """
+
+        return Homework(self).get_homework(date_from, date_to)
 
     def get_excuse_notes(self) -> list[EduExcuseNote]:
         """Get excuse notes (omluvenky) of the active account, as listed on the attendance page.
@@ -344,11 +463,11 @@ class Edupage(EdupageModule):
         """Get timetable of a teacher, student, class, or classroom for a specific date.
 
         Args:
-            target (Union[EduTeacher, EduStudent, Class, Classroom]): The target entity whose timetable you want.
+            target (EduTeacher | EduStudent | Class | Classroom): The target entity whose timetable you want.
             date (datetime.date): The date for which you want the timetable.
 
         Returns:
-            Optional[Timetable]: `Timetable` object for the specified date, if available; otherwise, `None`.
+            Timetable | None: `Timetable` object for the specified date, if available; otherwise, `None`.
         """
 
         return Timetables(self).get_timetable(target, date)
@@ -364,27 +483,66 @@ class Edupage(EdupageModule):
         """
         return RingingTimes(self).get_next_ringing_time(date_time)
 
-    def switch_to_child(self, child: EduAccount | int):
-        """Switch to an account of a child - can only be used on parent accounts
+    def get_school_accounts(self) -> list[SchoolAccount]:
+        """Get every school account of your parent account together with its children - can only be used on parent accounts.
+
+        Returns:
+            list[SchoolAccount]: The subdomain of each school, whether it is the one you're currently logged into, and the children of that school.
+        """
+        return Parent(self).get_school_accounts()
+
+    def get_children(self) -> list[SchoolChild]:
+        """Get the children of this parent account in all schools - can only be used on parent accounts.
+
+        Returns:
+            list[SchoolChild]: The children, usable with `switch_to_child()`.
+        """
+        return Parent(self).get_children()
+
+    def get_selected_child(self) -> SchoolChild | None:
+        """Get the child whose data you currently get - can only be used on parent accounts.
+
+        Edupage always has one child selected. After logging in or switching to another school,
+        it is usually the school's first child.
+
+        Returns:
+            SchoolChild | None: The selected child, or `None` if Edupage didn't say which one it is.
+        """
+        return Parent(self).get_selected_child()
+
+    def switch_to_child(self, child: SchoolChild | EduAccount | int):
+        """Switch to an account of a child - can only be used on parent accounts.
+
+        If `child` is a `SchoolChild` from another school, this switches to that school first.
+        An `EduAccount` or an `int` must be a child of the current school.
 
         Args:
-            child (EduAccount | int): The account or `person_id` of the child you want to switch to
+            child (SchoolChild | EduAccount | int): The child (or its `person_id`) you want to switch to.
 
-        Note: When you switch to a child account, all other methods will return data as if you were logged in as `child`
+        Raises:
+            InvalidChildException: Edupage refused to switch to the child.
+            InvalidSchoolException: Edupage refused to switch to the child's school.
+
+        Note:
+            When you switch to a child account, all other methods will return data as if you were logged in as `child`.
+            Switching schools gives the session a new session id.
         """
         Parent(self).switch_to_child(child)
 
-    def switch_to_parent(self):
-        """Switches back to your parent account - can only be used on parent accounts"""
-        Parent(self).switch_to_parent()
+    def switch_to_school(self, school: SchoolAccount | str):
+        """Switch to the account of another school - can only be used on parent accounts.
 
-    def get_subdomains(self) -> list[str]:
-        """Get the subdomains of the schools your parent account has access to - can only be used on parent accounts.
+        Afterwards, this object works with that school (its children, timetable, grades etc.),
+        and Edupage selects one of its children, usually the first one (see `get_selected_child()`).
+        The session gets a new session id, so a session id saved earlier (e.g. for `Edupage.from_session_id`) won't be the current one.
 
-        Returns:
-            list[str]: The subdomain of each school (including the one you're currently logged into).
+        Args:
+            school (SchoolAccount | str): A school from `get_school_accounts()` or its subdomain.
+
+        Raises:
+            InvalidSchoolException: If your parent account has no access to that school.
         """
-        return Parent(self).get_subdomains()
+        Parent(self).switch_to_school(school)
 
     @classmethod
     def from_session_id(cls, session_id: str, subdomain: str, username: str):

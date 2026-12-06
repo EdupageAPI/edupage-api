@@ -82,3 +82,33 @@ class InsufficientPermissionsException(Exception):
 
 class CaptchaException(Exception):
     pass
+
+
+class ConsultationException(Exception):
+    pass
+
+
+class ConsultationSlotTakenException(ConsultationException):
+    pass
+
+
+class ConsultationSlotNotFoundException(ConsultationException):
+    pass
+
+
+class ConsultationClosedException(ConsultationException):
+    pass
+
+
+class AlreadyReservedException(ConsultationException):
+    pass
+
+
+class ReservationNotFoundException(ConsultationException):
+    pass
+
+
+class UncertainReservationException(Exception):
+    def __init__(self, message: str, visit_id: str | None = None):
+        super().__init__(message)
+        self.visit_id = visit_id

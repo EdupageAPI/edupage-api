@@ -155,11 +155,10 @@ class Timetables(Module):
         timetable_data = json.loads(timetable_data)
 
         timetable_data_response = timetable_data.get("r")
-        timetable_data_error = timetable_data_response.get("error")
-
         if timetable_data_response is None:
-            raise MissingDataException("The server returned an incorrect response.")
+            raise UnknownServerError("The server returned an incorrect response.")
 
+        timetable_data_error = timetable_data_response.get("error")
         if timetable_data_error is not None:
             raise RequestError(
                 f"Edupage returned an error response: {timetable_data_error}"
@@ -355,6 +354,7 @@ class Timetables(Module):
         except RequestError as e:
             if "insuficient" in str(e).lower():
                 raise InsufficientPermissionsException(f"Missing permissions: {str(e)}")
+            raise
         except Exception as e:
             raise UnknownServerError(f"There was an unknown error: {str(e)}")
 

@@ -2,90 +2,124 @@ import unittest
 from unittest.mock import Mock
 
 from edupage_api import Edupage
-from edupage_api.exceptions import NotParentException
-from edupage_api.people import EduStudent
+from edupage_api.exceptions import InvalidChildException, NotParentException
+from edupage_api.login_session import LoginSession
+from edupage_api.parent import SchoolChild
+
+from test_parent_school_accounts import MY_ACCOUNT_PAGE, landing_page, response
 
 
-def student_data(first, last, number):
-    return {
-        "firstname": first,
-        "lastname": last,
-        "gender": "M",
-        "classid": "1",
-        "numberinclass": str(number),
-        "datefrom": "2020-09-01",
-    }
-
-
-class GetChildrenTests(unittest.TestCase):
+class ChildrenTests(unittest.TestCase):
     def setUp(self):
         self.api = Edupage()
         self.api.is_logged_in = True
+        self.api.subdomain = "school-b"
+        self.api.username = "parent@example.com"
+        self.api.data = {"userid": "Rodic-1", "parentStudentids": [2001, 2002]}
+        self.api._selected_child_id = 2002
         self.api.session = Mock()
 
-    def login_as(self, user_id, **data):
-        self.api.data = {
-            "userid": user_id,
-            "dbi": {
-                "students": {
-                    "-5": student_data("Anna", "Novak", 1),
-                    "-6": student_data("Boris", "Novak", 2),
-                    "-7": student_data("Cyril", "Other", 3),
-                }
-            },
-            **data,
-        }
+    def test_children_of_all_schools(self):
+        self.api.session.get.return_value = response(text=MY_ACCOUNT_PAGE)
 
-    def test_returns_only_the_parents_children(self):
-        self.login_as("Rodic-1", parentStudentids=[-5, -6])
+        self.assertEqual(
+            self.api.get_children(),
+            [
+                SchoolChild(1001, "Anna Testová", "school-a"),
+                SchoolChild(2001, "Boris Test", "school-b"),
+                SchoolChild(2002, "Cyril Test", "school-b"),
+            ],
+        )
 
-        children = self.api.get_children()
+    def test_selected_child_is_from_the_current_school(self):
+        self.api.session.get.return_value = response(text=MY_ACCOUNT_PAGE)
 
-        self.assertEqual([c.person_id for c in children], [-5, -6])
-        self.assertTrue(all(isinstance(c, EduStudent) for c in children))
-        self.assertEqual(children[0].name, "Anna Novak")
+        self.assertEqual(
+            self.api.get_selected_child(), SchoolChild(2002, "Cyril Test", "school-b")
+        )
 
-    def test_accepts_string_ids(self):
-        self.login_as("Rodic-1", parentStudentids=["-6"])
+    def test_unknown_selected_child(self):
+        self.api.session.get.return_value = response(text=MY_ACCOUNT_PAGE)
+        self.api._selected_child_id = 1001
 
-        self.assertEqual([c.person_id for c in self.api.get_children()], [-6])
+        self.assertIsNone(self.api.get_selected_child())
 
-    def test_no_children_returns_empty_list(self):
-        for child_ids in ([], None):
-            with self.subTest(child_ids=child_ids):
-                self.login_as("Rodic-1", parentStudentids=child_ids)
+    def test_switch_to_child_in_the_current_school(self):
+        self.api.session.get.side_effect = [
+            response(text="OK"),
+            response(text=landing_page("Rodic-1", (2001, 2002), logged_child=2001)),
+        ]
 
-                self.assertEqual(self.api.get_children(), [])
+        self.api.switch_to_child(SchoolChild(2001, "Boris Test", "school-b"))
 
-    def test_child_missing_from_dbi_is_skipped(self):
-        self.login_as("Rodic-1", parentStudentids=[-5, -99])
+        self.assertEqual(self.api._selected_child_id, 2001)
+        (switch_args, switch_kwargs), (user_args, _) = [
+            (c.args, c.kwargs) for c in self.api.session.get.call_args_list
+        ]
+        self.assertEqual(
+            switch_args[0], "https://school-b.edupage.org/login/switchchild"
+        )
+        self.assertEqual(switch_kwargs["params"], {"studentid": 2001})
+        self.assertEqual(user_args[0], "https://school-b.edupage.org/user")
 
-        self.assertEqual([c.person_id for c in self.api.get_children()], [-5])
+    def test_switch_to_child_reloads_the_childs_data(self):
+        self.api.data["dp"] = {"plan": "first child"}
+        self.api.session.get.side_effect = [
+            response(text="OK"),
+            response(text=landing_page("Rodic-1", (2001, 2002), logged_child=2001)),
+        ]
 
-    def test_numeric_fields_may_be_ints_or_empty(self):
-        # EduPage sends numberinclass as a string for some students and an int for others
-        self.login_as("Rodic-1", parentStudentids=[-5, -6])
-        students = self.api.data["dbi"]["students"]
-        students["-5"]["numberinclass"] = 13
-        students["-6"]["numberinclass"] = ""
+        self.api.switch_to_child(2001)
 
-        children = self.api.get_children()
+        self.assertNotIn("dp", self.api.data)
 
-        self.assertEqual([c.number_in_class for c in children], [13, None])
+    def test_switch_to_child_in_another_school_switches_the_school_first(self):
+        self.api.session.get.side_effect = [
+            response(text=MY_ACCOUNT_PAGE),
+            response("https://school-a.edupage.org/user/?c2fa", landing_page()),
+            response(text="OK"),
+            response(text=landing_page()),
+        ]
+
+        self.api.switch_to_child(SchoolChild(1001, "Anna Testová", "school-a"))
+
+        self.assertEqual(self.api.subdomain, "school-a")
+        self.assertEqual(self.api._selected_child_id, 1001)
+        args, _ = self.api.session.get.call_args_list[2]
+        self.assertEqual(args[0], "https://school-a.edupage.org/login/switchchild")
+
+    def test_refused_child_switch_raises(self):
+        self.api.session.get.return_value = response(text="ERROR")
+
+        with self.assertRaises(InvalidChildException):
+            self.api.switch_to_child(-99)
+
+        self.assertEqual(self.api._selected_child_id, 2002)
 
     def test_not_a_parent_raises(self):
-        self.login_as("Student-1", parentStudentids=[-5])
+        self.api.data = {"userid": "Student-1"}
 
         with self.assertRaises(NotParentException):
             self.api.get_children()
 
-    def test_no_requests_are_made(self):
-        self.login_as("Rodic-1", parentStudentids=[-5])
 
-        self.api.get_children()
+class LoggedChildTests(unittest.TestCase):
+    def parse(self, page):
+        api = Edupage()
+        api._selected_child_id = 5
+        LoginSession(api).parse_login_data(page)
+        return api._selected_child_id
 
-        self.api.session.get.assert_not_called()
-        self.api.session.post.assert_not_called()
+    def test_parent_gets_the_child_edupage_selected(self):
+        self.assertEqual(self.parse(landing_page(logged_child=-7)), -7)
+
+    def test_student_has_no_selected_child(self):
+        self.assertIsNone(self.parse(landing_page("Student-7", (), logged_child=7)))
+
+    def test_page_without_logged_child(self):
+        page = landing_page().replace('"loggedChild"', '"other"')
+
+        self.assertIsNone(self.parse(page))
 
 
 if __name__ == "__main__":

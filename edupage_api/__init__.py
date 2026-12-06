@@ -18,7 +18,7 @@ from edupage_api.twofactor import TwoFactorLogin
 from edupage_api.lunches import Lunches, Meals
 from edupage_api.messages import Messages
 from edupage_api.module import EdupageModule
-from edupage_api.parent import Parent, SchoolAccount
+from edupage_api.parent import Parent, SchoolAccount, SchoolChild
 from edupage_api.people import (
     EduAccount,
     EduStudent,
@@ -465,33 +465,57 @@ class Edupage(EdupageModule):
         """
         return RingingTimes(self).get_next_ringing_time(date_time)
 
-    def get_children(self) -> list[EduStudent]:
-        """Get the children of this parent account - can only be used on parent accounts
+    def get_school_accounts(self) -> list[SchoolAccount]:
+        """Get every school account of your parent account together with its children - can only be used on parent accounts.
 
         Returns:
-            list[EduStudent]: The children, usable with `switch_to_child()`.
+            list[SchoolAccount]: The subdomain of each school, whether it is the one you're currently logged into, and the children of that school.
+        """
+        return Parent(self).get_school_accounts()
+
+    def get_children(self) -> list[SchoolChild]:
+        """Get the children of this parent account in all schools - can only be used on parent accounts.
+
+        Returns:
+            list[SchoolChild]: The children, usable with `switch_to_child()`.
         """
         return Parent(self).get_children()
 
-    def switch_to_child(self, child: EduAccount | int):
-        """Switch to an account of a child - can only be used on parent accounts
+    def get_selected_child(self) -> SchoolChild | None:
+        """Get the child whose data you currently get - can only be used on parent accounts.
+
+        Edupage always has one child selected. After logging in or switching to another school,
+        it is usually the school's first child.
+
+        Returns:
+            SchoolChild | None: The selected child, or `None` if Edupage didn't say which one it is.
+        """
+        return Parent(self).get_selected_child()
+
+    def switch_to_child(self, child: SchoolChild | EduAccount | int):
+        """Switch to an account of a child - can only be used on parent accounts.
+
+        If `child` is a `SchoolChild` from another school, this switches to that school first.
+        An `EduAccount` or an `int` must be a child of the current school.
 
         Args:
-            child (EduAccount | int): The account or `person_id` of the child you want to switch to
+            child (SchoolChild | EduAccount | int): The child (or its `person_id`) you want to switch to.
 
-        Note: When you switch to a child account, all other methods will return data as if you were logged in as `child`
+        Raises:
+            InvalidChildException: Edupage refused to switch to the child.
+            InvalidSchoolException: Edupage refused to switch to the child's school.
+
+        Note: When you switch to a child account, all other methods will return data as if you were logged in as `child`.
+        Switching schools gives the session a new session id.
         """
         Parent(self).switch_to_child(child)
-
-    def switch_to_parent(self):
-        """Switches back to your parent account - can only be used on parent accounts"""
-        Parent(self).switch_to_parent()
 
     def switch_to_school(self, school: SchoolAccount | str):
         """Switch to the account of another school - can only be used on parent accounts.
 
-        Afterwards, this object works with that school (its children, timetable, grades etc.).
-        You'll have to use`get_children()` and `switch_to_child()` again to set the current child, the last selection will be forgotten.
+        Afterwards, this object works with that school (its children, timetable, grades etc.),
+        and Edupage selects one of its children, usually the first one (see `get_selected_child()`).
+        The session gets a new session id, so a session id saved earlier (e.g. for `Edupage.from_session_id`) won't be the current one.
 
         Args:
             school (SchoolAccount | str): A school from `get_school_accounts()` or its subdomain.
@@ -500,24 +524,6 @@ class Edupage(EdupageModule):
             InvalidSchoolException: If your parent account has no access to that school.
         """
         Parent(self).switch_to_school(school)
-
-    def get_subdomains(self) -> list[str]:
-        """Get the subdomains of the schools your parent account has access to - can only be used on parent accounts.
-
-        Returns:
-            list[str]: The subdomain of each school (including the one you're currently logged into).
-        """
-        return Parent(self).get_subdomains()
-
-    def get_school_accounts(self) -> list[SchoolAccount]:
-        """Get every school account of your parent account together with the children Edupage lists for it - can only be used on parent accounts.
-
-        You can only switch to children from other schools after switching to that school.
-
-        Returns:
-            list[SchoolAccount]: The subdomain of each school, whether it is the one you're currently logged into, and the children (id and name) of that school.
-        """
-        return Parent(self).get_school_accounts()
 
     @classmethod
     def from_session_id(cls, session_id: str, subdomain: str, username: str):

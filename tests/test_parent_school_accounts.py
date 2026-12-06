@@ -90,11 +90,20 @@ class SchoolAccountsTests(unittest.TestCase):
         self.assertEqual(
             accounts,
             [
-                SchoolAccount("school-a", False, [SchoolChild(1001, "Anna Testová")]),
+                SchoolAccount(
+                    "school-a",
+                    False,
+                    [SchoolChild(1001, "Anna Testová", "school-a")],
+                    "edupage;school-a;parent@example.com;Rodic",
+                ),
                 SchoolAccount(
                     "school-b",
                     True,
-                    [SchoolChild(2001, "Boris Test"), SchoolChild(2002, "Anna Testová")],
+                    [
+                        SchoolChild(2001, "Boris Test", "school-b"),
+                        SchoolChild(2002, "Anna Testová", "school-b"),
+                    ],
+                    "edupage;school-b;parent@example.com;Rodic",
                 ),
             ],
         )
@@ -104,7 +113,14 @@ class SchoolAccountsTests(unittest.TestCase):
             my_account_page(school_box("school-a", [], selected=True))
         )
 
-        self.assertEqual(accounts, [SchoolAccount("school-a", True, [])])
+        self.assertEqual(
+            accounts,
+            [
+                SchoolAccount(
+                    "school-a", True, [], "edupage;school-a;parent@example.com;Rodic"
+                )
+            ],
+        )
 
     def test_add_account_button_is_not_a_school(self):
         accounts = self.get_school_accounts(
@@ -127,7 +143,9 @@ class SchoolAccountsTests(unittest.TestCase):
 
         accounts = self.get_school_accounts(page)
 
-        self.assertEqual(accounts[0].children, [SchoolChild(1001, "Anna Testová")])
+        self.assertEqual(
+            accounts[0].children, [SchoolChild(1001, "Anna Testová", "school-a")]
+        )
 
     def test_request_goes_to_my_account_with_the_user_id(self):
         self.get_school_accounts(my_account_page(school_box("school-a", [])))
@@ -148,6 +166,33 @@ class SchoolAccountsTests(unittest.TestCase):
             self.api.get_school_accounts()
 
 
+def response(url="", text=""):
+    return Mock(url=url, text=text)
+
+
+def landing_page(user_id="Rodic-2", child_ids=(1001,), logged_child=1001):
+    return (
+        f'<script>edubar({{"loggedUser":"{user_id}","loggedChild":{logged_child},'
+        '"lang":"sk"});</script>\r\n'
+        "<script>\r\n\t\t$j(document).ready(function() {\r\n"
+        f'\t\t\t$j("#x").userhome({{"userid": "{user_id}", '
+        f'"parentStudentids": {list(child_ids)}}});\r\n'
+        "\t\t});\r\n\t\t</script>"
+    )
+
+
+SCHOOL_A = SchoolAccount(
+    "school-a",
+    False,
+    [SchoolChild(1001, "Anna Testová", "school-a")],
+    "edupage;school-a;parent@example.com;Rodic",
+)
+MY_ACCOUNT_PAGE = my_account_page(
+    school_box("school-a", [(1001, "Anna Testová")]),
+    school_box("school-b", [(2001, "Boris Test"), (2002, "Cyril Test")], selected=True),
+)
+
+
 class SwitchToSchoolTests(unittest.TestCase):
     def setUp(self):
         self.api = Edupage()
@@ -155,69 +200,67 @@ class SwitchToSchoolTests(unittest.TestCase):
         self.api.subdomain = "school-b"
         self.api.username = "parent@example.com"
         self.api.data = {"userid": "Rodic-1", "parentStudentids": [2001, 2002]}
-        self.api._selected_child_id = 2001
+        self.api._selected_child_id = 2002
         self.api.session = Mock()
 
-    def respond(self, url, text=""):
-        response = self.api.session.get.return_value
-        response.url = url
-        response.text = text
-
-    def landing_page(self, user_id="Rodic-2", child_ids=(1001,)):
-        return (
-            "<script>\r\n\t\t$j(document).ready(function() {\r\n"
-            f'\t\t\t$j("#x").userhome({{"userid": "{user_id}", '
-            f'"parentStudentids": {list(child_ids)}}});\r\n'
-            "\t\t});\r\n\t\t</script>"
+    def test_switches_and_loads_the_new_schools_data(self):
+        self.api.session.get.return_value = response(
+            "https://school-a.edupage.org/user/?c2fa", landing_page()
         )
 
-    def test_switches_and_loads_the_new_schools_data(self):
-        self.respond("https://school-a.edupage.org/user/", self.landing_page())
-
-        self.api.switch_to_school("school-a")
+        self.api.switch_to_school(SCHOOL_A)
 
         self.assertEqual(self.api.subdomain, "school-a")
         self.assertEqual(self.api.data["parentStudentids"], [1001])
-        self.assertIsNone(self.api._selected_child_id)
+        self.assertEqual(self.api._selected_child_id, 1001)
         self.assertEqual(self.api.username, "parent@example.com")
 
-    def test_request_is_sent_to_the_current_school_with_the_target_row_id(self):
-        self.respond("https://school-a.edupage.org/user/", self.landing_page())
+    def test_sends_the_schools_row_id_to_the_current_school(self):
+        self.api.session.get.return_value = response(
+            "https://school-a.edupage.org/user/?c2fa", landing_page()
+        )
 
-        self.api.switch_to_school("school-a")
+        self.api.switch_to_school(SCHOOL_A)
 
         args, kwargs = self.api.session.get.call_args
         self.assertEqual(args[0], "https://school-b.edupage.org/login/edupageChange")
         self.assertEqual(
-            kwargs["params"], {"rid": "edupage;school-a;parent@example.com;rodic"}
+            kwargs["params"], {"rid": "edupage;school-a;parent@example.com;Rodic"}
         )
 
-    def test_accepts_a_school_account(self):
-        self.respond("https://school-a.edupage.org/user/", self.landing_page())
+    def test_accepts_a_subdomain(self):
+        self.api.session.get.side_effect = [
+            response(text=MY_ACCOUNT_PAGE),
+            response("https://school-a.edupage.org/user/?c2fa", landing_page()),
+        ]
 
-        self.api.switch_to_school(SchoolAccount("school-a", False, []))
+        self.api.switch_to_school("School-A")
 
         self.assertEqual(self.api.subdomain, "school-a")
+        _, kwargs = self.api.session.get.call_args
+        self.assertEqual(
+            kwargs["params"], {"rid": "edupage;school-a;parent@example.com;Rodic"}
+        )
 
-    def test_unknown_school_raises_and_changes_nothing(self):
-        # EduPage sends a school the account doesn't have back to the current school
-        self.respond("https://school-b.edupage.org/portal/?cmd=MyAccount", "<html>")
+    def test_school_the_account_does_not_have_raises(self):
+        self.api.session.get.return_value = response(text=MY_ACCOUNT_PAGE)
 
         with self.assertRaises(InvalidSchoolException):
             self.api.switch_to_school("nonexistent")
+
+        self.assertEqual(self.api.session.get.call_count, 1)
+
+    def test_refused_switch_raises_and_changes_nothing(self):
+        self.api.session.get.return_value = response(
+            "https://school-b.edupage.org/portal/?cmd=EdupageLoginFailed"
+        )
+
+        with self.assertRaises(InvalidSchoolException):
+            self.api.switch_to_school(SCHOOL_A)
 
         self.assertEqual(self.api.subdomain, "school-b")
         self.assertEqual(self.api.data["userid"], "Rodic-1")
-        self.assertEqual(self.api._selected_child_id, 2001)
-
-    def test_failed_login_raises_and_changes_nothing(self):
-        self.respond("https://school-b.edupage.org/?EdupageLoginFailed=1")
-
-        with self.assertRaises(InvalidSchoolException):
-            self.api.switch_to_school("nonexistent")
-
-        self.assertEqual(self.api.subdomain, "school-b")
-        self.assertEqual(self.api._selected_child_id, 2001)
+        self.assertEqual(self.api._selected_child_id, 2002)
 
     def test_not_a_parent_raises(self):
         self.api.data = {"userid": "Student-1"}

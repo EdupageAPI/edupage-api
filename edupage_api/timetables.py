@@ -1,6 +1,6 @@
 import json
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 
 from edupage_api.classes import Class, Classes
 from edupage_api.classrooms import Classroom, Classrooms
@@ -102,6 +102,29 @@ class Timetables(Module):
 
         return dp.get("year")
 
+    def __get_school_year_start(self, year: int) -> date:
+        if self.edupage.school_settings is None:
+            raise MissingDataException(
+                "You have no school settings! (try logging in again)"
+            )
+
+        # ASC.req.schoolYear_turnOver in Edupage's bundle_main.min.js
+        custom_start_dates = self.edupage.school_settings.get("custom_turnover") or {}
+        start_day = self.edupage.school_settings.get("schoolyear_turnover") or "08-01"
+
+        return date.fromisoformat(
+            custom_start_dates.get(str(year)) or f"{year}-{start_day}"
+        )
+
+    def get_school_year_range(self) -> tuple[date, date]:
+        year = self.get_school_year()
+
+        start = self.__get_school_year_start(year)
+        # Weirdly, this is how the end is calculated by Edupage
+        end = self.__get_school_year_start(year + 1) - timedelta(days=1)
+
+        return start, end
+
     def __get_timetable_data(self, target_id: int, table: str, date: date):
         request_data = {
             "__args": [
@@ -175,6 +198,11 @@ class Timetables(Module):
 
         response_start = self.edupage.get_user_id() + '",'
         response_end = ",["
+
+        if response_start not in curriculum_response.text:
+            raise MissingDataException(
+                "The server didn't return a timetable for this account."
+            )
 
         curriculum_json = curriculum_response.text.split(response_start)[1].rsplit(
             response_end, 1
@@ -285,6 +313,12 @@ class Timetables(Module):
     @ModuleHelper.logged_in
     def get_my_timetable(self, date: date) -> Timetable | None:
         selected_child_id = self.edupage._selected_child_id
+
+        if selected_child_id is None and "Rodic" in self.edupage.get_user_id():
+            raise MissingDataException(
+                "A parent account has no timetable of its own, "
+                "select a child with switch_to_child() first."
+            )
 
         if selected_child_id is not None:
             student = People(self.edupage).get_student(selected_child_id)

@@ -186,8 +186,8 @@ class Lunches(Module):
                         date.strftime("%Y-%m-%d"),
                         boarder_id,
                         quality_average,
-                        quantity_average,
                         quality_ratings,
+                        quantity_average,
                         quantity_ratings,
                     )
                 else:
@@ -214,6 +214,9 @@ class Lunches(Module):
         date_strftime = date.strftime("%Y%m%d")
         request_url = f"https://{self.edupage.subdomain}.edupage.org/menu/?date={date_strftime}"
         response = self.edupage.session.get(request_url).content.decode()
+
+        if "edupageData: " not in response:
+            return None
 
         lunch_data = json.loads(
             response.split("edupageData: ")[1].split(",\r\n")[0]

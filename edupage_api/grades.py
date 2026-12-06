@@ -128,10 +128,16 @@ class Grades(Module):
             if not event_id_str:
                 continue
 
+            # EduPage may send udalostid as a number, but the keys of
+            # vsetkyUdalosti["edupage"] are always strings
+            event_id_str = str(event_id_str)
             event_id = int(event_id_str)
 
             # Title
             details = grade_details.get(event_id_str)
+            if details is None:
+                continue
+
             title = details.get("p_meno")
 
             # Date
@@ -160,7 +166,9 @@ class Grades(Module):
                     teacher = EduTeacher.parse(teacher_data, teacher_id, self.edupage)
 
             # Maximal points and importance
-            grade_type = details.get("p_typ_udalosti")
+            grade_type = str(details.get("p_typ_udalosti"))
+            max_points = None
+            importance = None
             if grade_type == "1":
                 # Normal grade (1 – 5)
                 max_points = None
@@ -171,7 +179,13 @@ class Grades(Module):
                 importance = None
             elif grade_type == "3":
                 # Percental grade (0 – 100 %)
-                max_points = float(details.get("p_vaha_body"))
+                # p_vaha_body is sometimes missing (#133)
+                max_points_raw = details.get("p_vaha_body")
+                max_points = None if max_points_raw is None else float(max_points_raw)
+                importance = float(details.get("p_vaha")) / 20
+            elif details.get("p_vaha") is not None:
+                # Other grade types (e.g. "4" – symbolic grades like "Ú")
+                # have no maximal points, only importance
                 importance = float(details.get("p_vaha")) / 20
 
             # More details coming from Edupage metadata

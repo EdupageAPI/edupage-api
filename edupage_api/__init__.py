@@ -11,6 +11,7 @@ from edupage_api.classrooms import Classroom, Classrooms
 from edupage_api.cloud import Cloud, EduCloudFile
 from edupage_api.custom_request import CustomRequest
 from edupage_api.grades import EduGrade, EduTextGrade, Grades, Term
+from edupage_api.homework import EduHomework, Homework, HomeworkCategory, HomeworkType
 from edupage_api.login import Login
 from edupage_api.login_session import LoginSession
 from edupage_api.twofactor import TwoFactorLogin
@@ -24,12 +25,20 @@ from edupage_api.people import (
     EduStudentSkeleton,
     EduTeacher,
     People,
+    UnknownTeacher,
 )
 from edupage_api.ringing import RingingTime, RingingTimes
 from edupage_api.subjects import Subject, Subjects
 from edupage_api.substitution import Substitution, TimetableChange
 from edupage_api.timeline import TimelineEvent, TimelineEvents
 from edupage_api.timetables import Timetable, Timetables
+from edupage_api.attendance import (
+    Attendance,
+    AttendanceStatistic,
+    AttendanceStatDetail,
+    Arrival,
+    LessonAttendance,
+)
 
 
 class Edupage(EdupageModule):
@@ -46,6 +55,7 @@ class Edupage(EdupageModule):
         self.is_logged_in = False
         self.subdomain = None
         self.gsec_hash = None
+        self.school_settings = None
         self.username = None
         self._selected_child_id = None
 
@@ -154,9 +164,94 @@ class Edupage(EdupageModule):
 
         return Subjects(self).get_subjects()
 
-    def send_message(
-        self, recipients: list[EduAccount] | EduAccount, body: str
-    ) -> int:
+    def get_attendance_statistics(
+        self, date: date, user_id: str | None = None
+    ) -> AttendanceStatistic:
+        """Get a count of excused/unexcused/absent/late (and more) lessons.
+
+        Args:
+            date (datetime.date): Date from which you want attendance statistics.
+            user_id (str | None, optional): Whose attendance to get, e.g. `"Student123"`.
+                Defaults to the logged-in student, or on a parent account to the child
+                selected with `Edupage.switch_to_child`.
+
+        Returns:
+            AttendanceStatistic: The fetched statistics
+
+        Raises:
+            MissingDataException: The requested date has no available statistics.
+            MissingDataException: A parent account didn't select a child and passed no `user_id`.
+            InsufficientPermissionsException: This account can't see the attendance of `user_id`.
+        """
+
+        return Attendance(self).get_attendance_statistics(date, user_id)
+
+    def get_days_with_available_attendance(
+        self, user_id: str | None = None
+    ) -> list[date]:
+        """Get all dates where attendance data is available.
+
+        Args:
+            user_id (str | None, optional): Whose attendance to get, e.g. `"Student123"`.
+                Defaults to the logged-in student, or on a parent account to the child
+                selected with `Edupage.switch_to_child`.
+
+        Returns:
+            list[datetime.date]: A list of all dates where attendance data is available.
+
+        Raises:
+            MissingDataException: A parent account didn't select a child and passed no `user_id`.
+            InsufficientPermissionsException: This account can't see the attendance of `user_id`.
+        """
+
+        return Attendance(self).get_days_with_available_attendance(user_id)
+
+    def get_lesson_attendance(
+        self, user_id: str | None = None
+    ) -> list[LessonAttendance]:
+        """Get every lesson with an attendance record (absence, late arrival, leaving early, ...).
+
+        Args:
+            user_id (str | None, optional): Whose attendance to get, e.g. `"Student123"`.
+                Defaults to the logged-in student, or on a parent account to the child
+                selected with `Edupage.switch_to_child`.
+
+        Returns:
+            list[LessonAttendance]: One entry per recorded lesson, with the absence type and excuse note.
+                Records keyed by a start time or a part of the day have no `period`, whole-day records have no times.
+
+        Raises:
+            MissingDataException: The attendance page didn't contain attendance data.
+            MissingDataException: A parent account didn't select a child and passed no `user_id`.
+            InsufficientPermissionsException: This account can't see the attendance of `user_id`.
+        """
+
+        return Attendance(self).get_lesson_attendance(user_id)
+
+    def get_arrivals(self, user_id: str | None = None) -> dict[str, Arrival]:
+        """Get arrival and departure times from the attendance page.
+
+        Note: The attendance page only lists them on some days, e.g. days with an absence,
+        so most days have no entry. Recent arrivals are also in the timeline,
+        as `EventType.ARRIVAL_TO_SCHOOL` events.
+
+        Args:
+            user_id (str | None, optional): Whose attendance to get, e.g. `"Student123"`.
+                Defaults to the logged-in student, or on a parent account to the child
+                selected with `Edupage.switch_to_child`.
+
+        Returns:
+            dict[str, Arrival]: The keys of the dict are dates of the arrival in "YYYY-mm-dd" format (%Y-%m-%d).
+                You don't have to rely on the keys of the dictionary, there is also a `Arrival.date` property.
+
+        Raises:
+            MissingDataException: A parent account didn't select a child and passed no `user_id`.
+            InsufficientPermissionsException: This account can't see the attendance of `user_id`.
+        """
+
+        return Attendance(self).get_arrivals(user_id)
+
+    def send_message(self, recipients: list[EduAccount] | EduAccount, body: str) -> int:
         """Send message.
 
         Args:
@@ -264,6 +359,25 @@ class Edupage(EdupageModule):
 
         return Grades(self).get_text_grades(year=year, term=term)
 
+    def get_homework(
+        self, date_from: date | None = None, date_to: date | None = None
+    ) -> list[EduHomework]:
+        """Get homework and announced exams (the "DÚ / písemky" page).
+
+        Args:
+            date_from (datetime.date, optional): Start of the range. Defaults to the first day of the current school year.
+            date_to (datetime.date, optional): End of the range. Defaults to the last day of the current school year.
+
+        Returns:
+            list[EduHomework]: List of `EduHomework`s, without deleted ones.
+
+        Raises:
+            MissingDataException: The page didn't contain the homework list,
+                or the school settings from login are missing.
+        """
+
+        return Homework(self).get_homework(date_from, date_to)
+
     def get_user_id(self) -> str:
         """Get your EduPage user ID.
 
@@ -290,14 +404,17 @@ class Edupage(EdupageModule):
 
         return CustomRequest(self).custom_request(url, method, data, headers)
 
-    def get_missing_teachers(self, date: date) -> list[EduTeacher]:
+    def get_missing_teachers(
+        self, date: date
+    ) -> list[EduTeacher | UnknownTeacher] | None:
         """Get missing teachers for a given date.
 
         Args:
             date (datetime.date): The date you want to get this information for.
 
         Returns:
-            list[EduTeacher]: List of the missing teachers for `date`.
+            list[EduTeacher | UnknownTeacher] | None: List of the missing teachers for `date`.
+                Teachers who are listed as missing, but are not in the school's list of teachers, are returned as `UnknownTeacher`s.
         """
         return Substitution(self).get_missing_teachers(date)
 

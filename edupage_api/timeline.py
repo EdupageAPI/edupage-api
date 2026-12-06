@@ -204,7 +204,10 @@ class TimelineEvents(Module):
                 continue
 
             event_id = int(event_id_str)
-            event_data = json.loads(event.get("data"))
+            event_data = event.get("data")
+            # The thread endpoint (getRepliesItem) can return `data` already decoded.
+            if isinstance(event_data, str):
+                event_data = json.loads(event_data)
 
             event_type_str = event.get("typ")
             if not event_id_str:
@@ -267,9 +270,7 @@ class TimelineEvents(Module):
                     author_data, author_data.get("id"), self.edupage
                 )
 
-            additional_data = event.get("data")
-            if additional_data and type(additional_data) == str:
-                additional_data = json.loads(additional_data)
+            additional_data = event_data
 
             # Parse user-specific state from userProps
             props = user_props.get(event_id_str, {})
@@ -399,6 +400,34 @@ class TimelineEvents(Module):
             user_props = self.__get_user_props()
 
         return self.__parse_items(data["timelineItems"], user_props)
+
+    @ModuleHelper.logged_in
+    def get_message_replies(self, message_id: int) -> list[TimelineEvent]:
+        request_url = f"https://{self.edupage.subdomain}.edupage.org/timeline/"
+        response = self.edupage.session.post(
+            request_url,
+            params={"akcia": "getRepliesItem"},
+            data={"groupid": str(message_id), "lastsync": ""},
+        )
+
+        if response.status_code != 200:
+            raise RequestError(
+                f"Edupage returned an error: status={response.status_code}"
+            )
+
+        thread = response.json().get("data")
+        if not isinstance(thread, dict) or not isinstance(
+            thread.get("reakcie"), list
+        ):
+            raise MissingDataException("Unexpected response from edupage!")
+
+        # `reakcie` also contains the original message itself.
+        replies = [
+            item
+            for item in thread["reakcie"]
+            if isinstance(item, dict) and item.get("timelineid") != str(message_id)
+        ]
+        return self.__parse_items(replies, thread.get("userProps"))
 
     @ModuleHelper.logged_in
     def get_notifications(self):

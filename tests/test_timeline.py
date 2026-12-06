@@ -4,6 +4,7 @@ from datetime import date, datetime
 from unittest.mock import Mock, patch
 
 from edupage_api import Edupage
+from edupage_api.exceptions import MissingDataException, RequestError
 from edupage_api.timeline import EventType
 
 
@@ -114,6 +115,55 @@ class TimelineParsingTests(unittest.TestCase):
     def test_missing_history_properties_fall_back_to_cached_properties(self):
         self.api.data["userProps"] = {"123": {"starred": "1"}}
         self.assertTrue(self.parse(self.message(), history=True).is_starred)
+
+    def reply(self, event_id, data):
+        raw = self.message(f"Reply {event_id}")
+        raw["timelineid"] = str(event_id)
+        raw["reakcia_na"] = "123"
+        raw["data"] = data
+        return raw
+
+    def get_replies(self, payload, status_code=200):
+        self.api.session.post.return_value.status_code = status_code
+        self.api.session.post.return_value.json.return_value = payload
+        return self.api.get_message_replies(123)
+
+    def test_returns_replies_without_original_message(self):
+        root = self.message(data={"attachements": []})
+        replies = self.get_replies(
+            {
+                "status": "ok",
+                "data": {
+                    "item": root,
+                    "reakcie": [
+                        root,
+                        # The thread endpoint mixes decoded and JSON-encoded `data`.
+                        self.reply(124, {"textReply": "1"}),
+                        self.reply(125, json.dumps({"textReply": "1"})),
+                    ],
+                    "userProps": None,
+                },
+            }
+        )
+        self.assertEqual([r.event_id for r in replies], [124, 125])
+        self.assertEqual([r.text for r in replies], ["Reply 124", "Reply 125"])
+        for reply in replies:
+            self.assertEqual(reply.response_to, 123)
+            self.assertEqual(reply.additional_data, {"textReply": "1"})
+
+        args, kwargs = self.api.session.post.call_args
+        self.assertEqual(args[0], "https://example.edupage.org/timeline/")
+        self.assertEqual(kwargs["params"], {"akcia": "getRepliesItem"})
+        self.assertEqual(kwargs["data"], {"groupid": "123", "lastsync": ""})
+
+    def test_unexpected_response_raises(self):
+        for payload in ({}, {"data": None}, {"data": {"item": {}}}):
+            with self.subTest(payload=payload), self.assertRaises(MissingDataException):
+                self.get_replies(payload)
+
+    def test_error_status_raises(self):
+        with self.assertRaises(RequestError):
+            self.get_replies({}, status_code=500)
 
 
 if __name__ == "__main__":

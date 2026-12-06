@@ -52,6 +52,21 @@ class LoginSession(Module):
         except (MissingDataException, JSONDecodeError):
             self.edupage.school_settings = None
 
+        # Edupage always has one of a parent's children selected, even right after
+        # logging in or switching schools
+        if "Rodic" in self.edupage.data.get("userid", ""):
+            self.edupage._selected_child_id = LoginSession.__parse_logged_child(data)
+        else:
+            self.edupage._selected_child_id = None
+
+    @staticmethod
+    def __parse_logged_child(data: str) -> int | None:
+        try:
+            value = data.split('"loggedChild":', 1)[1].split(",", 1)[0]
+            return int(value.split("}", 1)[0])
+        except (IndexError, ValueError):
+            return None
+
     def logout(self):
         if self.edupage.is_logged_in:
             self.edupage.session.post(

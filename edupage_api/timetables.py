@@ -1,6 +1,6 @@
 import json
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 
 from edupage_api.classes import Class, Classes
 from edupage_api.classrooms import Classroom, Classrooms
@@ -104,6 +104,29 @@ class Timetables(Module):
             raise MissingDataException("You have no dp! (try logging in again)")
 
         return dp.get("year")
+
+    def __get_school_year_start(self, year: int) -> date:
+        if self.edupage.school_settings is None:
+            raise MissingDataException(
+                "You have no school settings! (try logging in again)"
+            )
+
+        # ASC.req.schoolYear_turnOver in Edupage's bundle_main.min.js
+        custom_start_dates = self.edupage.school_settings.get("custom_turnover") or {}
+        start_day = self.edupage.school_settings.get("schoolyear_turnover") or "08-01"
+
+        return date.fromisoformat(
+            custom_start_dates.get(str(year)) or f"{year}-{start_day}"
+        )
+
+    def get_school_year_range(self) -> tuple[date, date]:
+        year = self.get_school_year()
+
+        start = self.__get_school_year_start(year)
+        # Weirdly, this is how the end is calculated by Edupage
+        end = self.__get_school_year_start(year + 1) - timedelta(days=1)
+
+        return start, end
 
     def __get_timetable_data(self, target_id: int, table: str, date: date):
         request_data = {

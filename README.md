@@ -1,9 +1,9 @@
 # `edupage-api` &middot; [![Current version on PyPI](https://img.shields.io/pypi/v/edupage-api)](https://pypi.org/project/edupage-api/) [![Supported Python versions](https://img.shields.io/pypi/pyversions/edupage-api)](https://pypi.org/project/edupage-api/) [![PyPI - Downloads](https://img.shields.io/pypi/dw/edupage-api)](https://pypistats.org/packages/edupage-api) [![CodeFactor](https://www.codefactor.io/repository/github/EdupageAPI/edupage-api/badge)](https://www.codefactor.io/repository/github/EdupageAPI/edupage-api)
 
-This Python library allows easy access to EduPage. It's not a Selenium web scraper. It makes requests directly to EduPage's endpoints and parses the HTML document.
+Use your Edupage account from Python: timetables, grades, homework, attendance, lunches, messages and more. The library talks to the same endpoints as Edupage's website, so you don't need a browser.
 
 # Installing
-__Warning__: Requires Python >= 3.9!
+Requires Python 3.10 or newer.
 
 You can install this library using [`pip`](https://pypi.org/project/pip/):
 
@@ -13,26 +13,45 @@ pip install edupage-api
 
 # Usage
 
-## Login
-
-You can log in easily, it works with any school:
+Log in with your Edupage username and password, and your school's subdomain (`SUBDOMAIN.edupage.org`):
 
 ```python
+from datetime import date
+
 from edupage_api import Edupage
 from edupage_api.exceptions import BadCredentialsException, CaptchaException
 
-edupage = Edupage()
+# Logs out automatically at the end of the block
+with Edupage() as edupage:
+    try:
+        second_factor = edupage.login("Username", "Password", "Your school's subdomain")
+    except BadCredentialsException:
+        raise SystemExit("Wrong username or password!")
+    except CaptchaException:
+        raise SystemExit("Captcha required!")
 
-try:
-    edupage.login("Username", "Password", "Your school's subdomain")
-except BadCredentialsException:
-    print("Wrong username or password!")
-except CaptchaException:
-    print("Captcha required!")
+    if second_factor is not None:
+        input("Confirm the login in the Edupage app, then press Enter...")
+        second_factor.finish()
+
+    for grade in edupage.get_grades():
+        print(f"{grade.subject_name}: {grade.grade_n}")
+
+    timetable = edupage.get_my_timetable(date.today())
+    if timetable is None:
+        raise SystemExit("No timetable for today")
+
+    for lesson in timetable:
+        if lesson.subject is None:
+            continue
+
+        print(f"{lesson.period}. {lesson.subject.name}")
 ```
 
+There are more examples (homework, lunches, parent accounts, two-factor login with a code, ...) in the [`examples`](https://github.com/EdupageAPI/edupage-api/tree/master/examples) folder.
+
 # Documentation
-The docs are available [here](https://edupageapi.github.io/edupage-api/)
+The docs are available [here](https://edupageapi.github.io/edupage-api/).
 
 # I have a problem or an idea!
 

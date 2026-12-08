@@ -117,7 +117,7 @@ class Login(Module):
             subdomain (str): Subdomain of your school (https://{subdomain}.edupage.org).
 
         Returns:
-            Optional[TwoFactorLogin]: The object that can be used to complete the second factor
+            TwoFactorLogin | None: The object that can be used to complete the second factor
                 (or `None` — if the second factor is not set up)
 
         Raises:

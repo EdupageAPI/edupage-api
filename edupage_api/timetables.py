@@ -31,6 +31,9 @@ class Lesson:
     online_lesson_link: str | None
     is_cancelled: bool
     is_event: bool
+    # Titles of homework assigned in or due in this lesson
+    homework: list[str] | None = None
+    personal_note: str | None = None
 
     def is_online_lesson(self) -> bool:
         return self.online_lesson_link is not None
@@ -217,6 +220,38 @@ class Timetables(Module):
 
         return date_plans.get("plan")
 
+    @staticmethod
+    def __parse_homework(infos) -> list[str]:
+        # e.g. {"type": "homework", "texts": [
+        #   {"text": "Homework (-> due 5. 11.): ", "item": {"text": "Exercise 3\n"}}]}
+        if not isinstance(infos, list):
+            return []
+
+        titles = []
+        for info in infos:
+            if not isinstance(info, dict) or info.get("type") != "homework":
+                continue
+
+            texts = info.get("texts", [])
+            for text in texts if isinstance(texts, list) else []:
+                item = text.get("item") if isinstance(text, dict) else None
+                title = item.get("text") if isinstance(item, dict) else None
+                if isinstance(title, str) and title.strip() != "":
+                    titles.append(title.strip())
+        return titles
+
+    @staticmethod
+    def __parse_personal_note(fields) -> str | None:
+        # e.g. {"fieldid": "snote:<student id>:<date>:<period>", "label": "My note", "text": ""}
+        if not isinstance(fields, list):
+            return None
+
+        for field in fields:
+            if isinstance(field, dict) and str(field.get("fieldid", "")).startswith("snote:"):
+                text = field.get("text")
+                return text if isinstance(text, str) and text != "" else None
+        return None
+
     def __parse_timetable(self, plan):
         lessons = []
         for lesson in plan:
@@ -291,6 +326,8 @@ class Timetables(Module):
                 if isinstance(event_name, str) and event_name.strip():
                     curriculum = event_name
 
+            homework = Timetables.__parse_homework(lesson.get("infos"))
+
             lesson_object = Lesson(
                 period,
                 start_time,
@@ -305,6 +342,8 @@ class Timetables(Module):
                 online_lesson_link,
                 is_cancelled,
                 is_event,
+                homework=homework if homework != [] else None,
+                personal_note=Timetables.__parse_personal_note(lesson.get("fields")),
             )
             lessons.append(lesson_object)
 

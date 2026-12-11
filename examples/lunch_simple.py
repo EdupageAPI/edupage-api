@@ -1,18 +1,18 @@
+from datetime import date
+
 from edupage_api import Edupage
-from datetime import datetime
 
-edupage = Edupage()
-edupage.login_auto("Username (or e-mail)", "Password")
+with Edupage() as edupage:
+    edupage.login_auto("Username (or e-mail)", "Password")
+    meals = edupage.get_meals(date.today())
 
-meals = edupage.get_meals(datetime.today().date())
+    if meals is None:
+        print("No meals available today.")
+    else:
+        if meals.lunch is not None:
+            print(meals.lunch.menus)
 
-lunch = meals.lunch
-print(lunch.menus)
-
-snack = meals.snack
-print(snack.menus)
-
-# i don't want a snack for today!
-snack.sign_off(edupage)
-
-edupage.logout()
+        if meals.snack is not None:
+            print(meals.snack.menus)
+            # I don't want a snack for today!
+            meals.snack.sign_off(edupage)
